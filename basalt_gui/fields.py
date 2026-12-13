@@ -32,7 +32,7 @@ PROFILE_PATH = ("engine", "expert-profile-save")  # 특수 처리: 프로필 드
 FIELDS: list[Field] = [
     # ---- 모델 (models[0]) ----
     Field(MODEL_PATH, "모델 파일", "line",
-          ".basalt 팩 경로. C:\\basalt 기준 상대경로(models/...) 또는 절대경로.\n"
+          ".basalt 팩 경로. Basalt 설치 폴더 기준 상대경로(models/...) 또는 절대경로.\n"
           "models 폴더에서 찾은 팩 중에서 고릅니다. 폴더 밖 파일은 찾아보기 버튼으로 고를 수 있습니다."),
     Field(("models", 0, "gpu"), "GPU", "line", "0 = 첫 번째 그래픽카드.", "0"),
     Field(("models", 0, "kv"), "KV 저장", "combo",

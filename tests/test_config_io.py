@@ -181,6 +181,47 @@ class SaveRestoreTest(TempDirCase):
         self.assertIn(8080, ports)
 
 
+class FindBasaltRootTest(TempDirCase):
+    def _marked_root(self, name="root"):
+        root = self.dir / name
+        (root / "bin").mkdir(parents=True)
+        (root / "bin" / "basalt.exe").write_bytes(b"x")
+        return root
+
+    def test_marker_bin_basalt_exe(self):
+        self.assertTrue(config_io._is_basalt_root(self._marked_root()))
+        self.assertFalse(config_io._is_basalt_root(self.dir / "empty"))
+
+    def test_env_var_wins(self):
+        custom = self.dir / "어디든"
+        with mock.patch.dict(os.environ, {"BASALT_ROOT": str(custom)}):
+            found = config_io._find_basalt_root(candidates=[])
+        self.assertEqual(found, custom)
+
+    def test_find_by_marker_among_candidates(self):
+        marked = self._marked_root()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("BASALT_ROOT", None)
+            found = config_io._find_basalt_root(
+                candidates=[self.dir / "empty", marked])
+        self.assertEqual(found, marked)
+
+    def test_which_fallback(self):
+        marked = self._marked_root()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("BASALT_ROOT", None)
+            with mock.patch("shutil.which", return_value=str(marked / "bin" / "basalt.exe")):
+                found = config_io._find_basalt_root(candidates=[self.dir / "empty"])
+        self.assertEqual(found, marked)
+
+    def test_fallback_when_not_found(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("BASALT_ROOT", None)
+            with mock.patch("shutil.which", return_value=None):
+                found = config_io._find_basalt_root(candidates=[self.dir / "empty"])
+        self.assertEqual(found, Path("C:/basalt"))
+
+
 class ValidateTest(TempDirCase):
     def setUp(self):
         super().setUp()

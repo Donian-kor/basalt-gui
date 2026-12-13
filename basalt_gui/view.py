@@ -269,7 +269,7 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
         action_row.setSpacing(8)
         self.start_btn = QPushButton("서버 시작")
         self.start_btn.setToolTip(
-            "C:\\basalt\\basalt-serve.bat을 백그라운드로 실행합니다.\n"
+            "Basalt 설치 폴더의 basalt-serve.bat을 백그라운드로 실행합니다.\n"
             "모델 로드에 수십 초가 걸리며, 상태가 '실행 중'으로 바뀌면 자동 갱신됩니다.")
         _set_button_icon(self.start_btn, QStyle.StandardPixmap.SP_MediaPlay, "서버 시작")
         self.start_btn.clicked.connect(self._on_start_server)

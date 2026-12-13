@@ -18,9 +18,40 @@ from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 # 이 도구는 어느 폴더에 있어도 동작한다. 기본값은 Basalt 설치 폴더의 설정 파일.
-# BASALT_ROOT는 설치 루트(C:/basalt)로, 모델 상대경로 확인 등에 쓴다.
-DEFAULT_CONFIG = Path("C:/basalt/basalt_config.json")
-BASALT_ROOT = DEFAULT_CONFIG.parent
+# BASALT_ROOT는 설치 루트. 압축 해제 방식이라 설치 기록이 없으므로
+# bin/basalt.exe를 표식으로 설치 폴더를 찾고, 못 찾으면 C:/basalt로 둔다.
+_FALLBACK_ROOT = Path("C:/basalt")
+
+
+def _is_basalt_root(path: Path) -> bool:
+    """폴더에 bin/basalt.exe가 있으면 Basalt 설치 폴더로 본다."""
+    return any((path / "bin" / name).is_file() for name in ("basalt.exe", "basalt"))
+
+
+def _find_basalt_root(candidates=None) -> Path:
+    """설치 폴더를 찾는다: BASALT_ROOT 환경 변수 > 후보 폴더 > PATH > 기본값."""
+    env = os.environ.get("BASALT_ROOT")
+    if env:
+        return Path(env)
+    if candidates is None:
+        candidates = [Path("C:/basalt"), Path.home() / "basalt", Path("D:/basalt")]
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            candidates.append(Path(local_app_data) / "Basalt")
+    for candidate in candidates:
+        if _is_basalt_root(candidate):
+            return candidate
+    exe = shutil.which("basalt")
+    if exe:
+        exe_path = Path(exe)
+        root = exe_path.parent.parent if exe_path.parent.name.lower() == "bin" else exe_path.parent
+        if _is_basalt_root(root):
+            return root
+    return _FALLBACK_ROOT
+
+
+BASALT_ROOT = _find_basalt_root()
+DEFAULT_CONFIG = BASALT_ROOT / "basalt_config.json"
 
 BACKUP_KEEP_LIMIT = 1   # 자동 백업은 최근 1개만 남긴다(파일명에 날짜·시각 포함).
 

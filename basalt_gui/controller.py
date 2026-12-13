@@ -694,11 +694,11 @@ class Controller(QObject):
     stream_status = Signal(str)      # 스트림 연결 상태 문자열(라벨 표시용)
 
     # 서버 시작/재시작은 기본 설정 파일을 열 때만 허용한다. 서버는 항상
-    # C:\basalt\basalt_config.json으로 뜨므로, 다른 파일을 고치다 실수로
+    # 기본 설정 파일로 뜨므로, 다른 파일을 고치다 실수로
     # 19GB 모델을 띄우는 사고를 막는 안전장치다.
-    _SERVER_GUARD = ("서버 시작/재시작은 기본 설정 파일(C:\\basalt\\basalt_config.json)을"
+    _SERVER_GUARD = (f"서버 시작/재시작은 기본 설정 파일({config_io.DEFAULT_CONFIG})을"
                      " 열고 있을 때만 사용할 수 있습니다.\n"
-                     "(서버는 항상 C:\\basalt 폴더의 설정으로 실행됩니다)")
+                     f"(서버는 항상 {config_io.BASALT_ROOT} 폴더의 설정으로 실행됩니다)")
 
     def __init__(self, path: str, parent=None):
         super().__init__(parent)
