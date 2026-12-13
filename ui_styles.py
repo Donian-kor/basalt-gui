@@ -1,0 +1,172 @@
+"""Basalt 설정 도우미 - Qt 스타일시트와 디자인 토큰."""
+
+
+# 디자인 토큰(pyside6-gui-design): 라이트 테마, 대비 4.5:1 이상
+C_PRIMARY = "#2563EB"
+STYLESHEET = f"""
+QWidget {{
+    font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+    font-size: 10pt;
+    color: #1E293B;
+}}
+QMainWindow, QDialog {{ background-color: #F1F5F9; }}
+QLabel, QCheckBox {{ background: transparent; }}
+QLabel[hint="true"] {{ color: #64748B; }}
+QLabel[title="true"] {{ font-size: 18pt; font-weight: 700; color: #0F172A; }}
+QLabel[strong="true"] {{ font-weight: 600; color: #0F172A; }}
+QFrame#headerCard, QFrame#bannerCard {{
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    background-color: #FFFFFF;
+}}
+QFrame#bannerCard {{ background-color: #EFF6FF; border-color: #BFDBFE; }}
+QLabel#serverBadge {{
+    border-radius: 9px;
+    padding: 7px 14px;
+    font-size: 13pt;
+    font-weight: 700;
+}}
+QLabel#serverBadge[state="ok"] {{
+    color: #166534; background-color: #DCFCE7; border: 1px solid #86EFAC;
+}}
+QLabel#serverBadge[state="down"] {{
+    color: #991B1B; background-color: #FEE2E2; border: 1px solid #FCA5A5;
+}}
+QLabel#serverBadge[state="checking"] {{
+    color: #92400E; background-color: #FEF3C7; border: 1px solid #FCD34D;
+}}
+QTabWidget::pane {{
+    border: 1px solid #DCE3EC;
+    border-radius: 8px;
+    background-color: #F8FAFC;
+    top: -1px;
+}}
+QTabBar::tab {{
+    background: #E2E8F0;
+    color: #475569;
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-top-left-radius: 7px;
+    border-top-right-radius: 7px;
+    padding: 9px 18px;
+    margin-right: 4px;
+    min-width: 92px;
+    font-weight: 600;
+}}
+QTabBar::tab:hover {{ background: #DBEAFE; color: #1D4ED8; }}
+QTabBar::tab:selected {{
+    background: #FFFFFF;
+    color: {C_PRIMARY};
+    border-color: #CBD5E1;
+}}
+QGroupBox {{
+    border: 1px solid #DFE6EF;
+    border-radius: 9px;
+    margin-top: 12px;
+    padding-top: 10px;
+    background-color: #FFFFFF;
+    font-weight: 600;
+}}
+QGroupBox::title {{
+    subcontrol-origin: margin;
+    left: 12px;
+    padding: 0 6px;
+    color: #334155;
+    background-color: #F8FAFC;
+}}
+QGroupBox[metric="true"] {{ margin-top: 10px; padding-top: 6px; }}
+QGroupBox[metric="true"]::title {{ color: #64748B; font-weight: 600; }}
+QLabel[metricValue="true"] {{
+    color: #0F172A;
+    font-size: 17pt;
+    font-weight: 700;
+    padding: 4px 2px 8px 2px;
+}}
+QPushButton {{
+    background-color: {C_PRIMARY};
+    color: white;
+    border: 1px solid {C_PRIMARY};
+    border-radius: 7px;
+    padding: 5px 12px;
+    min-height: 18px;
+    font-weight: 600;
+}}
+QPushButton:hover {{ background-color: #1D4ED8; border-color: #1D4ED8; }}
+QPushButton:pressed {{ background-color: #1E40AF; border-color: #1E40AF; }}
+QPushButton:focus {{ border: 2px solid #60A5FA; }}
+QPushButton:disabled {{ background-color: #CBD5E1; border-color: #CBD5E1; color: #64748B; }}
+QPushButton[flat="true"] {{
+    background-color: #FFFFFF;
+    color: #334155;
+    border: 1px solid #CBD5E1;
+    padding: 5px 11px;
+}}
+QPushButton[flat="true"]:hover {{ background-color: #F1F5F9; border-color: #94A3B8; }}
+QPushButton[flat="true"]:pressed {{ background-color: #E2E8F0; }}
+QPushButton[flat="true"]:disabled {{ background-color: #F1F5F9; color: #94A3B8; }}
+QPushButton[flat="true"]:checked {{ background-color: #DBEAFE; color: #1D4ED8; border-color: #60A5FA; }}
+QPushButton[danger="true"] {{ background-color: #DC2626; border-color: #DC2626; color: white; }}
+QPushButton[danger="true"]:hover {{ background-color: #B91C1C; border-color: #B91C1C; }}
+QPushButton[danger="true"]:disabled {{ background-color: #F1F5F9; border-color: #CBD5E1; color: #94A3B8; }}
+QPushButton[recommend="true"] {{
+    background-color: #EFF6FF;
+    color: #1D4ED8;
+    border: 1px solid #BFDBFE;
+    border-radius: 7px;
+    padding: 0px;
+}}
+QPushButton[recommend="true"]:hover {{ background-color: #DBEAFE; border-color: #60A5FA; }}
+QPushButton[recommend="true"]:disabled {{ background-color: #F1F5F9; border-color: #E2E8F0; color: #94A3B8; }}
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
+    border: 1px solid #CBD5E1;
+    border-radius: 7px;
+    padding: 4px 8px;
+    min-height: 18px;
+    background-color: #FFFFFF;
+    selection-background-color: #BFDBFE;
+}}
+QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ border-color: #94A3B8; }}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
+    border: 2px solid {C_PRIMARY};
+}}
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{
+    background-color: #F1F5F9; color: #94A3B8;
+}}
+QComboBox::drop-down {{ border: none; width: 24px; }}
+QSpinBox::up-button, QSpinBox::down-button {{ width: 16px; height: 14px; }}
+QTableWidget, QPlainTextEdit {{
+    border: 1px solid #DFE6EF;
+    border-radius: 6px;
+    background-color: #FFFFFF;
+    alternate-background-color: #F8FAFC;
+    gridline-color: #E8EDF3;
+    selection-background-color: #DBEAFE;
+    selection-color: #1E293B;
+}}
+QPlainTextEdit {{
+    font-family: "Consolas", "Malgun Gothic", monospace;
+    padding: 6px;
+}}
+QHeaderView::section {{
+    background-color: #F1F5F9;
+    color: #334155;
+    border: none;
+    border-right: 1px solid #E2E8F0;
+    border-bottom: 1px solid #CBD5E1;
+    padding: 6px 4px;
+    font-weight: 700;
+}}
+QTableWidget::item {{ padding: 4px; }}
+QScrollArea {{ border: none; background: transparent; }}
+QScrollBar:vertical {{ width: 11px; background: #F1F5F9; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: #94A3B8; border-radius: 4px; min-height: 28px; }}
+QScrollBar::handle:vertical:hover {{ background: #64748B; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
+QScrollBar:horizontal {{ height: 11px; background: #F1F5F9; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: #94A3B8; border-radius: 4px; min-width: 28px; }}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0px; }}
+QStatusBar {{ background: #FFFFFF; border-top: 1px solid #E2E8F0; }}
+QToolTip {{
+    background-color: #0F172A; color: #FFFFFF; border: none; padding: 6px;
+}}
+"""
