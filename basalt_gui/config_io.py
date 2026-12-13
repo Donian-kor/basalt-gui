@@ -219,8 +219,13 @@ def save(path: str | Path, cfg: dict) -> str:
                 pass
         raise ConfigError(f"저장 실패: {p}\n{e}") from e
     # 자동 백업이 무한히 쌓이지 않게 오래된 것부터 정리한다(실패해도 저장은 성공).
+    # 방금 만든 백업을 최우선으로 남긴다(copy2가 원본 수정시각을 물려와
+    # 수정시각 순으로는 기존 백업보다 오래된 것으로 보일 수 있기 때문).
     try:
-        for old_backup in backups(p)[BACKUP_KEEP_LIMIT:]:
+        existing = backups(p)
+        ordered = ([backup] if backup_made and backup in existing else []) + \
+            [x for x in existing if x != backup]
+        for old_backup in ordered[BACKUP_KEEP_LIMIT:]:
             try:
                 old_backup.unlink()
             except OSError:
