@@ -1,0 +1,124 @@
+"""controller 순수 함수(SSE/헤더)와 health 중복 방지 테스트.
+
+실행 방법(프로젝트 루트에서):
+    python -m pytest tests/ -q
+    python -m unittest discover -s tests -v   (둘 중 아무거나)
+"""
+import socket
+import sys
+import threading
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+try:
+    from PySide6.QtCore import QCoreApplication
+    import controller
+except ImportError:  # PySide6 없는 환경에서는 이 파일 전체를 건너뜀
+    controller = None
+
+    class _Skip(unittest.TestCase):
+        def test_skip(self):
+            self.skipTest("PySide6 없음")
+
+    # 아래 테스트 클래스들이 controller를 참조하므로 빈 이름으로 대체한다.
+    QCoreApplication = None
+
+
+class _TimeoutSock:
+    def recv(self, n):
+        raise socket.timeout("timed out")
+
+
+class _ChunkSock:
+    def __init__(self, chunks):
+        self._chunks = list(chunks)
+
+    def recv(self, n):
+        return self._chunks.pop(0) if self._chunks else b""
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class ReceiveHeaderTest(unittest.TestCase):
+    def test_no_header_within_timeout_returns_empty(self):
+        head, raw = controller._receive_http_header(
+            _TimeoutSock(), threading.Event(), timeout=0.3)
+        self.assertEqual(head, b"")
+        self.assertEqual(raw, bytearray())
+
+    def test_header_and_leftover_body(self):
+        sock = _ChunkSock([
+            b"HTTP/1.0 200 OK\r\n",
+            b"Content-Type: text/event-stream\r\n\r\nfirst-frame",
+        ])
+        head, raw = controller._receive_http_header(
+            sock, threading.Event(), timeout=2.0)
+        self.assertTrue(head.startswith(b"HTTP/1.0 200 OK"))
+        self.assertEqual(raw, bytearray(b"first-frame"))
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class ParseSseFrameTest(unittest.TestCase):
+    def test_data_line(self):
+        self.assertEqual(controller._parse_sse_frame('data: {"a": 1}'), ("", '{"a": 1}'))
+        self.assertEqual(controller._parse_sse_frame("data:빈값"), ("", "빈값"))
+        self.assertEqual(controller._parse_sse_frame("data:"), ("", ""))
+
+    def test_non_data_lines_return_none(self):
+        self.assertEqual(controller._parse_sse_frame(": keep-alive"), ("", None))
+        self.assertEqual(controller._parse_sse_frame("event: state"), ("state", None))
+        self.assertEqual(controller._parse_sse_frame("retry: 1000"), ("", None))
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class ProcessSseFramesTest(unittest.TestCase):
+    def _collect(self, payload: bytes):
+        sock = _ChunkSock([payload])
+        return list(controller._process_sse_frames(
+            sock, threading.Event(), chunked=False, raw=bytearray()))
+
+    def test_single_frame(self):
+        frames = self._collect(b'event: state\ndata: {"x": 1}\n\n')
+        self.assertEqual(frames, [("state", {"x": 1})])
+
+    def test_multi_line_data_joined_with_newline(self):
+        frames = self._collect(b'event: state\ndata: {"x":\ndata: 42}\n\n')
+        self.assertEqual(frames, [("state", {"x": 42})])
+
+    def test_empty_data_line_keeps_frame_shape(self):
+        frames = self._collect(b'data: {"x":\ndata:\ndata: 7}\n\n')
+        self.assertEqual(frames, [("message", {"x": 7})])
+
+    def test_broken_json_yields_none_and_stream_continues(self):
+        frames = self._collect(b'data: {broken\n\ndata: {"x": 2}\n\n')
+        self.assertEqual(frames, [("message", None), ("message", {"x": 2})])
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class HealthGuardTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if QCoreApplication.instance() is None:
+            cls._app = QCoreApplication(sys.argv)
+
+    def test_check_skips_while_previous_in_flight(self):
+        ctrl = controller.Controller("dummy.json")
+        submits = []
+        ctrl._submit = lambda kind, fn, sig, *args: submits.append(kind)
+
+        ctrl.check("127.0.0.1", 8080)
+        ctrl.check("127.0.0.1", 8080)  # 진행 중이라 건너뜀
+        self.assertEqual(submits, ["health"])
+
+        ctrl._handle_done("health", "ok", ctrl.health)
+        ctrl.check("127.0.0.1", 8080)
+        self.assertEqual(submits, ["health", "health"])
+
+        ctrl._handle_failed("health", "boom")
+        ctrl.check("127.0.0.1", 8080)
+        self.assertEqual(submits, ["health", "health", "health"])
+
+
+if __name__ == "__main__":
+    unittest.main()

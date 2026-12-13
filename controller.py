@@ -282,63 +282,21 @@ def _format_log_line(item) -> str:
     return f"{head} {src}: {msg}" if src else f"{head} {msg}"
 
 
-def _parse_sse_frame(line: str) -> tuple[str, str]:
-    """SSE 프레임 라인을 파싱하여 event 이름과 data 텍스트를 반환한다."""
+def _parse_sse_frame(line: str) -> tuple[str, str | None]:
+    """SSE 프레임 라인을 파싱한다. (event 이름, data 텍스트 또는 None)
+
+    data가 None이면 data 줄이 아니라는 뜻이다(주석·event·기타 필드).
+    빈 data 줄은 ""로 돌려줘 다중 행 data 결합에서 자리(빈 줄)를 지킨다.
+    """
     if line.startswith(":"):
-        return "", ""  # 주석/keep-alive 줄
+        return "", None  # 주석/keep-alive 줄
     field, _, value = line.partition(":")
     if field == "event":
-        return value.strip(), ""
+        return value.strip(), None
     elif field == "data":
         # SSE 규칙상 "data: " 뒤의 한 칸 공백은 제외한다.
         return "", value[1:] if value.startswith(" ") else value
-    return "", ""
-
-
-def _handle_http_response(resp, on_status, host: str, port: int, path: str, api_key: str) -> tuple[int, str]:
-    """HTTP 응답을 처리하고 상태 코드를 반환한다."""
-    try:
-        # 응답 헤더 읽기
-        buf = bytearray()
-        head_end = -1
-        sep_len = 0
-        
-        while head_end < 0:
-            i1 = buf.find(b"\r\n\r\n")
-            i2 = buf.find(b"\n\n")
-            if i1 >= 0 and (i2 < 0 or i1 <= i2):
-                head_end, sep_len = i1, 4
-            elif i2 >= 0:
-                head_end, sep_len = i2, 2
-            else:
-                try:
-                    chunk = resp.recv(65536)
-                except (TimeoutError, socket.timeout):
-                    continue
-                if not chunk:
-                    break
-                buf.extend(chunk)
-        
-        if head_end < 0:
-            return 0, "응답 헤더 없음"
-        
-        head = bytes(buf[:head_end]).decode("utf-8", "replace")
-        raw = bytearray(buf[head_end + sep_len:])
-        
-        parts = head.splitlines()[0].split() if head.splitlines() else []
-        code = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 0
-        
-        if code in (401, 403):
-            return code, "인증 오류"
-            
-        if code != 200:
-            return code, f"HTTP 오류 {code}"
-            
-        on_status("연결됨")
-        return code, "성공"
-        
-    except Exception as e:
-        return 0, f"응답 처리 오류: {type(e).__name__}"
+    return "", None
 
 
 def _parse_http_response_header(header_bytes: bytes) -> tuple[int, str]:
@@ -394,7 +352,7 @@ def _process_sse_frames(sock, stop_event: threading.Event,
                         chunked: bool, raw: bytearray):
     """소켓 본문을 SSE 프레임으로 디코딩해 순서대로 넘겨준다."""
     event_name = ""
-    data_text = ""
+    data_lines: list[str] = []
     body = bytearray()
     chunk_left = None
     skip_crlf = 0
@@ -468,19 +426,20 @@ def _process_sse_frames(sock, stop_event: threading.Event,
             line = bytes(body[:nl]).rstrip(b"\r").decode("utf-8", "replace")
             del body[:nl + 1]
             if line == "":
-                if data_text:
+                if data_lines:
+                    # SSE 규칙: 다중 행 data는 LF로 결합한다(그냥 붙이면 내용이 달라진다).
                     try:
-                        data = json.loads(data_text)
+                        data = json.loads("\n".join(data_lines))
                     except json.JSONDecodeError:
                         data = None  # 깨진 JSON은 None으로 알리고 스트림은 계속한다.
                     yield event_name or "message", data
-                event_name, data_text = "", ""
+                event_name, data_lines = "", []
                 continue
             parsed_event, parsed_data = _parse_sse_frame(line)
             if parsed_event:
                 event_name = parsed_event
-            if parsed_data:
-                data_text += parsed_data
+            if parsed_data is not None:
+                data_lines.append(parsed_data)
 
 
 def _sse_frames(host: str, port: int, path: str, api_key: str,
@@ -761,6 +720,7 @@ class Controller(QObject):
         self._last_host = "127.0.0.1"  # check()로 확인한 마지막 주소(끄기 검증에 사용)
         self._last_port = 8080
         self._version_busy = False     # 버전 조회 중복 실행 방지
+        self._health_busy = False      # 헬스 확인 중복 실행 방지(폴링 간격보다 응답이 느릴 수 있다)
         # 서버 상태 스트림 워커(주소/키가 같으면 다시 만들지 않는다).
         self._streams: list[SseWorker] = []
         self._stream_keys: dict[str, tuple] = {}  # 경로 -> (host, port, key)
@@ -777,6 +737,10 @@ class Controller(QObject):
         return w
 
     def _handle_done(self, kind, result, done_signal):
+        if kind == "health":
+            self._health_busy = False
+            done_signal.emit(result)
+            return
         if kind == "version":
             self._version_busy = False
             done_signal.emit(result if isinstance(result, str) else str(result or ""))
@@ -818,6 +782,8 @@ class Controller(QObject):
             self.busy_changed.emit(False)
         elif kind in ("start", "stop"):
             self._server_release()
+        elif kind == "health":
+            self._health_busy = False
         self.error.emit((kind, str(msg)))
 
     def _on_worker_finished(self, w):
@@ -849,6 +815,7 @@ class Controller(QObject):
         self._busy = False
         self._server_busy = False
         self._version_busy = False
+        self._health_busy = False
         self.stop_streams()
 
     # -- 서버 상태 스트림(뷰가 호출) ------------------------------------------
@@ -978,6 +945,10 @@ class Controller(QObject):
             self._last_port = int(port)
         except (TypeError, ValueError):
             pass
+        if self._health_busy:
+            # 이전 확인이 끝나기 전엔 새로 만들지 않는다(워커가 쌓이지 않게).
+            return
+        self._health_busy = True
         self._submit("health", config_io.health, self.health, host, port)
 
     def fetch_version(self, host: str, port: int) -> bool:

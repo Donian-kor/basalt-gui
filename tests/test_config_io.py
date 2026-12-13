@@ -140,6 +140,29 @@ class SaveRestoreTest(TempDirCase):
         result = config_io.backups(p)
         self.assertEqual(result, [new, old])
 
+    def test_save_new_file_returns_empty_backup(self):
+        p = self.dir / "새파일.json"
+        backup = config_io.save(p, _healthy_cfg())
+        self.assertEqual(backup, "")
+        self.assertTrue(p.is_file())
+        self.assertEqual(config_io.backups(p), [])
+
+    def test_save_prunes_old_backups(self):
+        p = self.write_json("c.json", _healthy_cfg())
+        created = []
+        for i in range(config_io.BACKUP_KEEP_LIMIT + 5):
+            b = p.with_name(f"c.json.bak-old{i:02d}")
+            b.write_text("{}", encoding="utf-8")
+            os.utime(b, (1_000_000 + i, 1_000_000 + i))
+            created.append(b)
+        new_backup = config_io.save(p, _healthy_cfg())
+        remaining = config_io.backups(p)
+        self.assertEqual(len(remaining), config_io.BACKUP_KEEP_LIMIT)
+        self.assertIn(Path(new_backup), remaining)
+        # 가장 오래된 것부터 지워진다
+        self.assertNotIn(created[0], remaining)
+        self.assertIn(created[-1], remaining)
+
     def test_restore_overwrites_and_backs_up_current(self):
         p = self.write_json("c.json", _healthy_cfg())
         backup_cfg = _healthy_cfg()

@@ -22,6 +22,8 @@ from urllib.request import urlopen
 DEFAULT_CONFIG = Path("C:/basalt/basalt_config.json")
 BASALT_ROOT = DEFAULT_CONFIG.parent
 
+BACKUP_KEEP_LIMIT = 20  # 자동 백업은 최근 이 개수만 남기고 오래된 것부터 지운다.
+
 # 이 기계(Ryzen 5 9600X / RTX 5060 8GB / 32GB)에서 이번 세션에 검증된 최적값.
 # 값은 측정 로그 기반이며, 각 항목의 도움말(라벨 툴팁)에 근거가 적혀 있다.
 MACHINE_OPTIMAL = {
@@ -182,18 +184,22 @@ def _coerce_numeric_fields(cfg: dict) -> None:
 def save(path: str | Path, cfg: dict) -> str:
     """백업 후 BOM 없는 UTF-8로 원자적으로 저장. 백업 파일 경로를 돌려준다.
 
+    저장할 파일이 원래 없었으면 백업을 만들지 않았으므로 ""를 돌려준다.
     같은 폴더의 임시 파일에 먼저 쓰고 flush+fsync한 뒤 os.replace로 바꾼다.
     중간에 실패하면 임시 파일을 지우고 ConfigError를 내므로 파일이 반쯤 깨지지 않는다.
+    저장에 성공하면 오래된 자동 백업을 BACKUP_KEEP_LIMIT개까지만 남긴다.
     """
     p = Path(path)
     now = datetime.now()
     # 초 단위에 밀리초(마이크로초 앞 3자리)를 붙여 같은 초의 두 저장이 덮어쓰지 않게 한다.
     stamp = now.strftime("%Y%m%d-%H%M%S-%f")[:-3]
     backup = p.with_name(f"{p.name}.bak-{stamp}")
+    backup_made = False
     tmp_path: Path | None = None
     try:
         if p.exists():
             shutil.copy2(p, backup)
+            backup_made = True
         fd, tmp_name = tempfile.mkstemp(
             dir=str(p.parent), prefix=f".{p.name}.", suffix=".tmp")
         tmp_path = Path(tmp_name)
@@ -212,7 +218,16 @@ def save(path: str | Path, cfg: dict) -> str:
             except OSError:
                 pass
         raise ConfigError(f"저장 실패: {p}\n{e}") from e
-    return str(backup)
+    # 자동 백업이 무한히 쌓이지 않게 오래된 것부터 정리한다(실패해도 저장은 성공).
+    try:
+        for old_backup in backups(p)[BACKUP_KEEP_LIMIT:]:
+            try:
+                old_backup.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return str(backup) if backup_made else ""
 
 
 def backups(path: str | Path) -> list[Path]:

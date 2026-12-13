@@ -666,10 +666,8 @@ class MainWindow(QMainWindow):
         self._health_state = ""              # 마지막 헬스 결과(""/"ok"/"down"/...)
         self._server_op: str | None = None   # "starting"/"stopping"/"restarting"
         self._model_combo: QComboBox | None = None
-        self._model_browse: QPushButton | None = None
         self._model_packs: list[str] = []
         self._profile_combo: QComboBox | None = None
-        self._profile_browse: QPushButton | None = None
         self._profile_files: list[str] = []
         self._poll_left = 0
         self.start_btn: QPushButton | None = None
@@ -1877,7 +1875,6 @@ class MainWindow(QMainWindow):
         browse = self._make_browse_button(
             self._on_browse_model, "모델 파일 찾아보기",
             ".basalt 모델 팩을 고릅니다(models 폴더 아래면 상대경로로 넣습니다).")
-        self._model_browse = browse
         return browse
 
     def _make_profile_browse_button(self) -> QPushButton:
@@ -1885,7 +1882,6 @@ class MainWindow(QMainWindow):
         browse = self._make_browse_button(
             self._on_browse_profile, "프로필 파일 찾아보기",
             ".prof 프로필 파일을 고릅니다(data/profiles 폴더 아래면 상대경로로 넣습니다).")
-        self._profile_browse = browse
         return browse
 
     def _sync_model_combo(self, packs):
@@ -2590,7 +2586,7 @@ class MainWindow(QMainWindow):
             self._remember_orig_paths(self.cfg)
             self._refresh_backups()
             self.statusBar().showMessage(
-                f"저장 완료 - 서버를 재시작해야 적용됩니다. 백업: {Path(backup).name}",
+                f"저장 완료 - 서버를 재시작해야 적용됩니다. 백업: {Path(backup).name if backup else '없음(새 파일)'}",
                 10000)
         else:
             # 예전 형태 호환
@@ -2598,7 +2594,7 @@ class MainWindow(QMainWindow):
             self.cfg = copy.deepcopy(self.cfg)
             self._refresh_backups()
             self.statusBar().showMessage(
-                f"저장 완료 - 서버를 재시작해야 적용됩니다. 백업: {Path(backup).name}",
+                f"저장 완료 - 서버를 재시작해야 적용됩니다. 백업: {Path(backup).name if backup else '없음(새 파일)'}",
                 10000)
         close_after_save = self._close_after_save
         self._close_after_save = False
