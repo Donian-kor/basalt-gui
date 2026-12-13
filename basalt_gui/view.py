@@ -39,17 +39,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-import config_io
-from controller import Controller
-from status_panel import StatusPanelMixin
-from pricing_dialog import PricingMixin
-from ui_widgets import _set_button_icon
-from ui_styles import STYLESHEET
-from window_state import (
+from . import config_io
+from .controller import Controller
+from .status_panel import StatusPanelMixin
+from .pricing_dialog import PricingMixin
+from .ui_widgets import _set_button_icon
+from .ui_styles import STYLESHEET
+from .window_state import (
     _gui_log_path, _load_window_geometry,
     _save_table_widths, _save_window_geometry,
 )
-from fields import FIELDS, MODEL_PATH, PROFILE_PATH, SECTIONS, Field, _field_tooltip
+from .fields import FIELDS, MODEL_PATH, PROFILE_PATH, SECTIONS, Field, _field_tooltip
 
 
 POLL_INTERVAL_MS = 2000              # 시작 후 헬스 폴링 간격

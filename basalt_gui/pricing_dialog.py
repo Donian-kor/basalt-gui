@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from formatters import _big, _dur_ms, _fmt_int, _price_str, _short, _usd
+from .formatters import _big, _dur_ms, _fmt_int, _price_str, _short, _usd
 
 
 class PricingMixin:

@@ -39,7 +39,7 @@ from urllib.request import Request, urlopen
 
 from PySide6.QtCore import QObject, QThread, Signal
 
-import config_io
+from . import config_io
 
 
 class Worker(QThread):

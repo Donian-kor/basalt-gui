@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 try:
     from PySide6.QtCore import QCoreApplication
-    import controller
+    from basalt_gui import controller
 except ImportError:  # PySide6 없는 환경에서는 이 파일 전체를 건너뜀
     controller = None
 

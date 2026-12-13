@@ -17,7 +17,7 @@ from urllib.error import HTTPError, URLError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import config_io
+from basalt_gui import config_io
 
 
 def _healthy_cfg(model="models/test.basalt"):

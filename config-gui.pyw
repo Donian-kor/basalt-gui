@@ -70,11 +70,11 @@ def _bootstrap():
         else:
             _show_missing_dialog("PySide6 실행 환경을 찾을 수 없습니다.")
             return 1
-    # 정상: view.main() 호출 (script 디렉터리를 파이썬 경로에 추가)
+    # 정상: basalt_gui.view.main() 호출 (script 디렉터리를 파이썬 경로에 추가)
     script_dir = os.path.dirname(os.path.abspath(__file__))
     if script_dir not in sys.path:
         sys.path.insert(0, script_dir)
-    import view
+    from basalt_gui import view
     view.main()
     return 0
 

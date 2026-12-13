@@ -29,9 +29,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from formatters import _fmt_gib, _fmt_int, _fmt_num, _fmt_pct, _is_warn, _log_color
-from ui_widgets import _bold_header, _make_metric_card, _set_button_icon
-from window_state import _TABLE_DEFAULT_WIDTHS, _load_table_widths
+from .formatters import _fmt_gib, _fmt_int, _fmt_num, _fmt_pct, _is_warn, _log_color
+from .ui_widgets import _bold_header, _make_metric_card, _set_button_icon
+from .window_state import _TABLE_DEFAULT_WIDTHS, _load_table_widths
 
 
 class StatusPanelMixin:
