@@ -34,13 +34,26 @@ def _find_executable() -> str | None:
     return None
 
 
+def _is_same_interpreter(exe: str) -> bool:
+    """후보 인터프리터가 현재 인터프리터와 같은 파일인지 확인한다.
+
+    samefile이 OSError를 낼 수 있어(.pyw는 콘솔이 없어 조용히 죽는다)
+    실패하면 정규화된 경로 문자열 비교로 대체한다.
+    """
+    try:
+        return os.path.samefile(exe, sys.executable)
+    except OSError:
+        return (os.path.normcase(os.path.abspath(exe))
+                == os.path.normcase(os.path.abspath(sys.executable)))
+
+
 def _bootstrap():
     """모듈 확인 후 필요하면 재실행한다. PySide6 없으면 MessageBox로 안내."""
     try:
         import PySide6
     except ModuleNotFoundError:
         exe = _find_executable()
-        if exe and os.path.samefile(exe, sys.executable) or exe is None:
+        if exe is None or _is_same_interpreter(exe):
             # 이미 후보 인터프리터가 없거나 동일하면 MessageBox로 안내
             _show_missing_dialog()
             return 1

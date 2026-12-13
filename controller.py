@@ -250,6 +250,7 @@ def _start_command() -> tuple[list[str], str, int]:
 # SSE(Server-Sent Events)는 한 연결로 계속 밀리는 텍스트 프레임이다.
 # 프레임 형태: "event: <이름>\n" + "data: <JSON 한 줄>\n" + 빈 줄.
 SSE_READ_TIMEOUT = 2.0     # 읽기 타임아웃(초). 이 시간마다 깨어나 중단 신호를 확인한다.
+SSE_HEADER_TIMEOUT = 10.0  # 응답 헤더를 기다리는 전체 시간 상한(초). 넘기면 끊긴 것으로 보고 재연결을 센다.
 SSE_MAX_RETRIES = 12       # 끊김 시 재연결 횟수 상한(지수 백오프로 늘어난다)
 SSE_BACKOFF_MAX = 30.0     # 재연결 대기 상한(초)
 
@@ -357,12 +358,18 @@ def _send_sse_request(sock, host: str, port: int, path: str, api_key: str) -> No
     sock.sendall(("\r\n".join(req_lines) + "\r\n\r\n").encode("utf-8"))
 
 
-def _receive_http_header(sock, stop_event: threading.Event) -> tuple[bytes, bytearray]:
-    """HTTP 헤더와 같은 수신 패킷에 딸려 온 본문 앞부분을 함께 반환한다."""
+def _receive_http_header(sock, stop_event: threading.Event,
+                         timeout: float = SSE_HEADER_TIMEOUT) -> tuple[bytes, bytearray]:
+    """HTTP 헤더와 같은 수신 패킷에 딸려 온 본문 앞부분을 함께 반환한다.
+
+    헤더가 timeout 안에 오지 않으면 빈 헤더를 반환한다(무한 대기 방지).
+    호출자는 이를 끊긴 연결로 보고 재연결 횟수를 센다.
+    """
     buf = bytearray()
     head_end = -1
     sep_len = 0
-    while not stop_event.is_set() and head_end < 0:
+    deadline = time.monotonic() + timeout
+    while not stop_event.is_set() and head_end < 0 and time.monotonic() < deadline:
         i1 = buf.find(b"\r\n\r\n")
         i2 = buf.find(b"\n\n")
         if i1 >= 0 and (i2 < 0 or i1 <= i2):

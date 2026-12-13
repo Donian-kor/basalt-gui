@@ -2221,10 +2221,12 @@ class MainWindow(QMainWindow):
             btn.setEnabled(enabled)
         self.save_btn.setEnabled(enabled)
         self.restore_btn.setEnabled(enabled and bool(self._orig_paths))
-        # 서버 버튼: 상태에 따라 시작/끄기 중 하나만 활성(첫 확인 전엔 둘 다 잠금).
+        # 서버 버튼: 꺼졌을 때만 시작, 응답 중(ok/http-*/stalled)일 때는 끄기만 활성.
+        # 첫 확인 전엔 둘 다 잠근다. 고장 난 서버도 GUI에서 끌 수 있어야 한다.
         server_ready = enabled and self._server_op is None and self._health_state != ""
-        self.start_btn.setEnabled(server_ready and self._health_state != "ok")
-        self.stop_btn.setEnabled(server_ready and self._health_state == "ok")
+        server_down = self._health_state == "down"
+        self.start_btn.setEnabled(server_ready and server_down)
+        self.stop_btn.setEnabled(server_ready and not server_down)
 
     def _set_busy_ui(self, busy: bool, message: str | None = None):
         self._busy_ui = busy
@@ -2291,7 +2293,8 @@ class MainWindow(QMainWindow):
     def _on_start_server(self):
         if not self.load_ok or self._busy_ui or self._server_op:
             return
-        if self._health_state == "ok":
+        if self._health_state not in ("", "down"):
+            # ok뿐 아니라 http-*/stalled도 포트를 쓰는 서버가 있다는 뜻 → 바로 시작 금지.
             reply = QMessageBox.question(
                 self, "서버 재시작", "서버가 이미 실행 중입니다. 끄고 다시 시작할까요?")
             if reply == QMessageBox.StandardButton.Yes:
