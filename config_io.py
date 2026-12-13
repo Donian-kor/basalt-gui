@@ -340,7 +340,7 @@ def validate(cfg: dict) -> list[str]:
     if model_path:
         direct = BASALT_ROOT / model_path
         absolute = Path(model_path)
-        if not direct.exists() and not absolute.exists() and not model_path.startswith("models/"):
+        if not direct.exists() and not absolute.exists():
             out.append(f"모델 파일을 찾을 수 없습니다: {model_path}")
     return out
 

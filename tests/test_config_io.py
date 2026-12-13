@@ -1,0 +1,299 @@
+"""config_io 단위 테스트 (Qt 무의존).
+
+실행 방법(프로젝트 루트에서):
+    python -m pytest tests/ -q
+    python -m unittest discover -s tests -v   (둘 중 아무거나)
+"""
+import io
+import json
+import os
+import socket
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+from urllib.error import HTTPError, URLError
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import config_io
+
+
+def _healthy_cfg(model="models/test.basalt"):
+    return {
+        "models": [{
+            "model": model,
+            "kv": "f16",
+            "spec": 8,
+            "vision": "dynamic",
+            "max-context": 16384,
+        }],
+        "engine": {"resident-budget-gib": 1},
+        "server": {"host": "127.0.0.1", "port": 8080},
+    }
+
+
+class TempDirCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write_json(self, name, obj, encoding="utf-8"):
+        p = self.dir / name
+        p.write_text(json.dumps(obj, ensure_ascii=False), encoding=encoding)
+        return p
+
+
+class LoadTest(TempDirCase):
+    def test_bom_file_loads_and_reports_bom(self):
+        p = self.write_json("c.json", _healthy_cfg(), encoding="utf-8-sig")
+        cfg, had_bom = config_io.load(p)
+        self.assertTrue(had_bom)
+        self.assertEqual(cfg["server"]["port"], 8080)
+
+    def test_no_bom(self):
+        _cfg, had_bom = config_io.load(self.write_json("c.json", _healthy_cfg()))
+        self.assertFalse(had_bom)
+
+    def test_missing_file_raises(self):
+        with self.assertRaises(config_io.ConfigError):
+            config_io.load(self.dir / "없음.json")
+
+    def test_invalid_json_raises(self):
+        p = self.dir / "c.json"
+        p.write_text("{ 깨진 json", encoding="utf-8")
+        with self.assertRaises(config_io.ConfigError):
+            config_io.load(p)
+
+    def test_top_level_not_object_raises(self):
+        with self.assertRaises(config_io.ConfigError):
+            config_io.load(self.write_json("c.json", [1, 2]))
+
+    def test_empty_models_raises(self):
+        bad = _healthy_cfg()
+        bad["models"] = []
+        with self.assertRaises(config_io.ConfigError):
+            config_io.load(self.write_json("c.json", bad))
+
+    def test_missing_engine_server_become_empty_dicts(self):
+        cfg = _healthy_cfg()
+        del cfg["engine"], cfg["server"]
+        loaded, _ = config_io.load(self.write_json("c.json", cfg))
+        self.assertEqual(loaded["engine"], {})
+        self.assertEqual(loaded["server"], {})
+
+    def test_numeric_strings_coerced(self):
+        cfg = _healthy_cfg()
+        cfg["models"][0]["max-context"] = "122880"
+        cfg["models"][0]["temperature"] = "0.7"
+        cfg["engine"]["prefill-cpu-share"] = 1
+        loaded, _ = config_io.load(self.write_json("c.json", cfg))
+        self.assertEqual(loaded["models"][0]["max-context"], 122880)
+        self.assertIsInstance(loaded["models"][0]["max-context"], int)
+        self.assertEqual(loaded["models"][0]["temperature"], 0.7)
+        self.assertEqual(loaded["engine"]["prefill-cpu-share"], 1.0)
+        self.assertIsInstance(loaded["engine"]["prefill-cpu-share"], float)
+
+    def test_non_numeric_string_raises(self):
+        cfg = _healthy_cfg()
+        cfg["models"][0]["max-context"] = "12k"
+        with self.assertRaises(config_io.ConfigError):
+            config_io.load(self.write_json("c.json", cfg))
+
+    def test_bool_for_int_raises(self):
+        cfg = _healthy_cfg()
+        cfg["models"][0]["max-context"] = True
+        with self.assertRaises(config_io.ConfigError):
+            config_io.load(self.write_json("c.json", cfg))
+
+
+class SaveRestoreTest(TempDirCase):
+    def test_save_backs_up_previous_and_writes_without_bom(self):
+        p = self.write_json("c.json", _healthy_cfg())
+        new = _healthy_cfg()
+        new["server"]["port"] = 9090
+        backup = config_io.save(p, new)
+        self.assertTrue(Path(backup).is_file())
+        old, _ = config_io.load(backup)
+        self.assertEqual(old["server"]["port"], 8080)
+        raw = p.read_bytes()
+        self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))
+        loaded, had_bom = config_io.load(p)
+        self.assertEqual(loaded["server"]["port"], 9090)
+        self.assertFalse(had_bom)
+
+    def test_backups_newest_first(self):
+        p = self.dir / "c.json"
+        p.write_text("{}", encoding="utf-8")
+        old = p.with_name("c.json.bak-20260101-000000-000")
+        new = p.with_name("c.json.bak-20260102-000000-000")
+        old.write_text("{}", encoding="utf-8")
+        new.write_text("{}", encoding="utf-8")
+        os.utime(old, (1_000_000, 1_000_000))
+        os.utime(new, (2_000_000, 2_000_000))
+        # 폴더가 아닌 것은 제외된다
+        (self.dir / "c.json.bak-dir").mkdir()
+        result = config_io.backups(p)
+        self.assertEqual(result, [new, old])
+
+    def test_restore_overwrites_and_backs_up_current(self):
+        p = self.write_json("c.json", _healthy_cfg())
+        backup_cfg = _healthy_cfg()
+        backup_cfg["server"]["port"] = 7070
+        backup_path = self.write_json("c.json.bak-x", backup_cfg)
+        restored = config_io.restore(p, backup_path)
+        self.assertEqual(restored["server"]["port"], 7070)
+        loaded, _ = config_io.load(p)
+        self.assertEqual(loaded["server"]["port"], 7070)
+        # 덮어쓰기 전 현재 내용(8080)이 자동 백업으로 남아야 한다
+        ports = []
+        for b in config_io.backups(p):
+            cfg_b, _ = config_io.load(b)
+            ports.append(cfg_b["server"]["port"])
+        self.assertIn(8080, ports)
+
+
+class ValidateTest(TempDirCase):
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(config_io, "BASALT_ROOT", self.dir)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        (self.dir / "models").mkdir()
+        (self.dir / "models" / "test.basalt").write_bytes(b"x")
+
+    def test_healthy_cfg_has_no_warnings(self):
+        self.assertEqual(config_io.validate(_healthy_cfg()), [])
+
+    def test_missing_models_prefixed_file_warns(self):
+        warnings = config_io.validate(_healthy_cfg("models/missing.basalt"))
+        self.assertTrue(any("모델 파일을 찾을 수 없습니다" in w for w in warnings), warnings)
+
+    def test_missing_plain_relative_file_warns(self):
+        warnings = config_io.validate(_healthy_cfg("missing.basalt"))
+        self.assertTrue(any("모델 파일을 찾을 수 없습니다" in w for w in warnings), warnings)
+
+    def test_absolute_existing_file_ok_missing_warns(self):
+        ok_path = self.dir / "elsewhere.basalt"
+        ok_path.write_bytes(b"x")
+        self.assertEqual(config_io.validate(_healthy_cfg(str(ok_path))), [])
+        warnings = config_io.validate(_healthy_cfg(str(self.dir / "nope.basalt")))
+        self.assertTrue(any("모델 파일을 찾을 수 없습니다" in w for w in warnings), warnings)
+
+    def test_external_host_warns(self):
+        cfg = _healthy_cfg()
+        cfg["server"]["host"] = "0.0.0.0"
+        warnings = config_io.validate(cfg)
+        self.assertTrue(any("외부에서 접근될 수 있어" in w for w in warnings), warnings)
+
+    def test_spec_zero_vision_off_small_ctx_zero_budget_warn(self):
+        cfg = _healthy_cfg()
+        cfg["models"][0].update({"spec": 0, "vision": "off", "max-context": 4096})
+        cfg["engine"]["resident-budget-gib"] = 0
+        warnings = config_io.validate(cfg)
+        joined = "\n".join(warnings)
+        self.assertIn("spec=0", joined)
+        self.assertIn("vision=off", joined)
+        self.assertIn("8192", joined)
+        self.assertIn("resident-budget-gib가 0", joined)
+
+    def test_non_dict_and_broken_structure_do_not_raise(self):
+        self.assertEqual(len(config_io.validate("문자열")), 1)
+        warnings = config_io.validate({"models": [], "engine": "x", "server": 3})
+        self.assertTrue(warnings)
+
+
+class PathHelpersTest(unittest.TestCase):
+    def test_get_path_nested_and_missing(self):
+        cfg = {"models": [{"model": "m.basalt"}], "server": {"port": 8080}}
+        self.assertEqual(config_io.get_path(cfg, ("models", 0, "model")), "m.basalt")
+        self.assertIsNone(config_io.get_path(cfg, ("models", 1, "model")))
+        self.assertIsNone(config_io.get_path(cfg, ("server", "host")))
+
+    def test_has_path(self):
+        cfg = {"models": [{"model": None}]}
+        self.assertTrue(config_io.has_path(cfg, ("models", 0, "model")))
+        self.assertFalse(config_io.has_path(cfg, ("models", 0, "kv")))
+        self.assertFalse(config_io.has_path(cfg, ("models", 5, "model")))
+
+    def test_set_path_creates_structure(self):
+        cfg = {}
+        config_io.set_path(cfg, ("models", 0, "model"), "m.basalt")
+        self.assertEqual(cfg, {"models": [{"model": "m.basalt"}]})
+        config_io.set_path(cfg, ("server", "port"), 9090)
+        self.assertEqual(cfg["server"]["port"], 9090)
+
+    def test_diff_only_changed_watched(self):
+        before = _healthy_cfg()
+        after = _healthy_cfg()
+        after["server"]["port"] = 9090
+        lines = config_io.diff(before, after, [("server", "port"), ("models", 0, "model")])
+        self.assertEqual(lines, ["server.port: 8080 → 9090"])
+
+
+class ListFilesTest(TempDirCase):
+    def test_list_models(self):
+        models = self.dir / "models"
+        models.mkdir()
+        (models / "b.basalt").write_bytes(b"x")
+        (models / "a.basalt").write_bytes(b"x")
+        (models / "ignore.txt").write_bytes(b"x")
+        (models / "dir.basalt").mkdir()
+        self.assertEqual(config_io.list_models(self.dir),
+                         ["models/a.basalt", "models/b.basalt"])
+
+    def test_list_models_missing_dir(self):
+        self.assertEqual(config_io.list_models(self.dir), [])
+
+    def test_list_profiles(self):
+        profiles = self.dir / "data" / "profiles"
+        profiles.mkdir(parents=True)
+        (profiles / "p1.prof").write_bytes(b"x")
+        (profiles / "ignore.txt").write_bytes(b"x")
+        self.assertEqual(config_io.list_profiles(self.dir), ["data/profiles/p1.prof"])
+
+
+class _FakeResponse:
+    def __init__(self, status):
+        self.status = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class HealthTest(unittest.TestCase):
+    def _check(self, side_effect=None, response=None):
+        def fake_urlopen(url, timeout=None):
+            if side_effect is not None:
+                raise side_effect
+            return response
+        with mock.patch.object(config_io, "urlopen", fake_urlopen):
+            return config_io.health("127.0.0.1", 8080, timeout=0.1)
+
+    def test_ok_and_non_200_status(self):
+        self.assertEqual(self._check(response=_FakeResponse(200)), "ok")
+        self.assertEqual(self._check(response=_FakeResponse(503)), "http-503")
+
+    def test_http_error_code(self):
+        err = HTTPError("http://x/health", 500, "err", {}, io.BytesIO(b""))
+        self.assertEqual(self._check(side_effect=err), "http-500")
+
+    def test_timeout_is_stalled(self):
+        self.assertEqual(self._check(side_effect=socket.timeout("t")), "stalled")
+        self.assertEqual(
+            self._check(side_effect=URLError(socket.timeout("t"))), "stalled")
+
+    def test_connection_refused_is_down(self):
+        self.assertEqual(
+            self._check(side_effect=URLError(ConnectionRefusedError("no"))), "down")
+
+
+if __name__ == "__main__":
+    unittest.main()
