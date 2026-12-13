@@ -555,9 +555,10 @@ def _unload_payload(host: str, port: int, api_key: str = "") -> dict:
     return {"status": "ok", "code": getattr(r, "status", 200), "body": body[:800]}
 
 
-def _pricing_payload(host: str, port: int, body: dict, api_key: str = "") -> dict:
-    """POST api/pricing 로 API 가격을 저장한다(웹 UI의 저장과 동일)."""
-    url = f"http://{host}:{port}/api/pricing"
+def _post_json_payload(host: str, port: int, path: str, body: dict,
+                       api_key: str = "") -> dict:
+    """JSON POST 공통 처리. HTTP 오류는 서버 메시지를 담은 error dict로 돌려준다."""
+    url = f"http://{host}:{port}{path}"
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -577,25 +578,14 @@ def _pricing_payload(host: str, port: int, body: dict, api_key: str = "") -> dic
                 "message": msg or f"오류 {e.code}"}
 
 
+def _pricing_payload(host: str, port: int, body: dict, api_key: str = "") -> dict:
+    """POST api/pricing 로 API 가격을 저장한다(웹 UI의 저장과 동일)."""
+    return _post_json_payload(host, port, "/api/pricing", body, api_key)
+
+
 def _totals_reset_payload(host: str, port: int, api_key: str = "") -> dict:
     """POST api/totals-reset 으로 누계를 0으로 만든다(이전 누계는 서버가 .prev.json에 보관)."""
-    url = f"http://{host}:{port}/api/totals-reset"
-    headers = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    req = Request(url, data=b"{}", headers=headers, method="POST")
-    try:
-        with urlopen(req, timeout=15) as r:
-            return {"status": "ok", "code": getattr(r, "status", 200)}
-    except HTTPError as e:
-        raw = e.read().decode("utf-8", "replace")
-        msg = ""
-        try:
-            msg = str((json.loads(raw).get("error") or {}).get("message") or "")
-        except (ValueError, AttributeError):
-            pass
-        return {"status": "error", "code": e.code,
-                "message": msg or f"오류 {e.code}"}
+    return _post_json_payload(host, port, "/api/totals-reset", {}, api_key)
 
 
 def _start_payload() -> dict:

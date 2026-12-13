@@ -4,11 +4,15 @@
     python -m pytest tests/ -q
     python -m unittest discover -s tests -v   (둘 중 아무거나)
 """
+import io
+import json
 import socket
 import sys
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
+from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -93,6 +97,64 @@ class ProcessSseFramesTest(unittest.TestCase):
     def test_broken_json_yields_none_and_stream_continues(self):
         frames = self._collect(b'data: {broken\n\ndata: {"x": 2}\n\n')
         self.assertEqual(frames, [("message", None), ("message", {"x": 2})])
+
+
+class _FakeHttpResponse:
+    status = 201
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class PostJsonPayloadTest(unittest.TestCase):
+    def test_pricing_sends_body_and_auth(self):
+        captured = {}
+
+        def fake_urlopen(req, timeout=None):
+            captured["req"] = req
+            return _FakeHttpResponse()
+
+        with mock.patch.object(controller, "urlopen", fake_urlopen):
+            result = controller._pricing_payload(
+                "127.0.0.1", 8080, {"cost_input_per_million": 2}, "key123")
+        self.assertEqual(result, {"status": "ok", "code": 201})
+        req = captured["req"]
+        self.assertEqual(req.full_url, "http://127.0.0.1:8080/api/pricing")
+        self.assertEqual(req.get_method(), "POST")
+        self.assertEqual(json.loads(req.data), {"cost_input_per_million": 2})
+        self.assertEqual(req.get_header("Authorization"), "Bearer key123")
+
+    def test_totals_reset_sends_empty_object_without_auth(self):
+        captured = {}
+
+        def fake_urlopen(req, timeout=None):
+            captured["req"] = req
+            return _FakeHttpResponse()
+
+        with mock.patch.object(controller, "urlopen", fake_urlopen):
+            controller._totals_reset_payload("127.0.0.1", 8080)
+        req = captured["req"]
+        self.assertEqual(req.full_url, "http://127.0.0.1:8080/api/totals-reset")
+        self.assertEqual(json.loads(req.data), {})
+        self.assertIsNone(req.get_header("Authorization"))
+
+    def test_http_error_message_extracted(self):
+        body = json.dumps({"error": {"message": "가격 오류"}}).encode("utf-8")
+
+        err = HTTPError("http://127.0.0.1:8080/api/pricing", 400,
+                        "Bad Request", {}, io.BytesIO(body))
+
+        def fake_urlopen(req, timeout=None):
+            raise err
+
+        with mock.patch.object(controller, "urlopen", fake_urlopen):
+            result = controller._pricing_payload("127.0.0.1", 8080, {})
+        err.close()
+        self.assertEqual(result, {"status": "error", "code": 400, "message": "가격 오류"})
 
 
 @unittest.skipUnless(controller is not None, "PySide6 없음")

@@ -192,9 +192,9 @@ class StatusPanelMixin:
         log_col.setContentsMargins(4, 4, 4, 4)
         log_row = QHBoxLayout()
         log_row.addWidget(QLabel("표시"))
-        self.log_filter = "all"
         for label, key in (("전체", "all"), ("경고", "warn")):
             btn = QPushButton(label)
+            btn.setProperty("logFilter", key)
             btn.setProperty("flat", "true")
             btn.setCheckable(True)
             btn.setChecked(key == "all")
@@ -603,7 +603,7 @@ class StatusPanelMixin:
         self._refresh_log_view()
         for btn in self.inner_tabs.findChildren(QPushButton):
             if btn.isCheckable():
-                btn.setChecked((btn.text() == "전체") == (key == "all"))
+                btn.setChecked(btn.property("logFilter") == key)
 
     def _refresh_log_view(self):
         """탭2/로그 탭이 다시 보이면 숨겨진 동안의 로그를 한 번에 채운다."""

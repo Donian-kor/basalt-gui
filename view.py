@@ -1188,7 +1188,6 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
         else:
             # 예전 형태 호환
             backup = payload
-            self.cfg = copy.deepcopy(self.cfg)
             self._refresh_backups()
             self.statusBar().showMessage(
                 f"저장 완료 - 서버를 재시작해야 적용됩니다. 백업: {Path(backup).name if backup else '없음(새 파일)'}",
