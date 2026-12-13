@@ -101,8 +101,8 @@ def _restore_payload(path: str, backup: str) -> dict:
 
 
 # -- 서버 시작/끄기 (기능 2) ------------------------------------------------
-# 서버는 항상 C:\basalt 설치 폴더의 배치 파일로 띄운다. GUI가 어떤 설정 파일을
-# 열고 있든 서버가 읽는 것은 C:\basalt\basalt_config.json이다.
+# 서버는 항상 설치 폴더(BASALT_ROOT)의 배치 파일로 띄운다. GUI가 어떤 설정 파일을
+# 열고 있든 서버가 읽는 것은 기본 설정 파일이다.
 _SERVE_BAT = config_io.BASALT_ROOT / "basalt-serve.bat"
 
 # 끄기 작업 중단 신호: shutdown()이 설정하면 워커가 다음 단계에서 그만둔다.
