@@ -257,16 +257,14 @@ def restore(path: str | Path, backup: str | Path) -> dict:
     return cfg
 
 
-def list_models(root: str | Path) -> list[str]:
-    """root/models 폴더 아래의 *.basalt 모델 팩을 정렬된 상대경로 문자열로 돌려준다.
+def _list_files(root: str | Path, subdir: str, pattern: str) -> list[str]:
+    """root/subdir 아래 pattern에 맞는 파일만 정렬된 상대경로 문자열로 돌려준다.
 
-    반환 예: ["models/qwen-coder-30b.basalt", ...] (항상 / 구분자, models/ 접두어).
-    폴더가 없거나 읽을 수 없으면 빈 목록. 파일만 세고 폴더는 제외한다.
+    폴더가 없거나 읽을 수 없으면 빈 목록. 폴더는 제외한다.
     """
     base = Path(root)
-    models_dir = base / "models"
     try:
-        entries = list(models_dir.glob("*.basalt"))
+        entries = list((base / subdir).glob(pattern))
     except OSError:
         return []
     out: list[str] = []
@@ -278,6 +276,15 @@ def list_models(root: str | Path) -> list[str]:
         except (OSError, ValueError):
             continue
     return sorted(out)
+
+
+def list_models(root: str | Path) -> list[str]:
+    """root/models 폴더 아래의 *.basalt 모델 팩을 정렬된 상대경로 문자열로 돌려준다.
+
+    반환 예: ["models/qwen-coder-30b.basalt", ...] (항상 / 구분자, models/ 접두어).
+    폴더가 없거나 읽을 수 없으면 빈 목록. 파일만 세고 폴더는 제외한다.
+    """
+    return _list_files(root, "models", "*.basalt")
 
 
 def list_profiles(root: str | Path) -> list[str]:
@@ -286,21 +293,7 @@ def list_profiles(root: str | Path) -> list[str]:
     반환 예: ["data/profiles/qwen4exp-40x256.prof", ...] (항상 / 구분자).
     폴더가 없거나 읽을 수 없으면 빈 목록. 파일만 세고 폴더는 제외한다.
     """
-    base = Path(root)
-    profiles_dir = base / "data" / "profiles"
-    try:
-        entries = list(profiles_dir.glob("*.prof"))
-    except OSError:
-        return []
-    out: list[str] = []
-    for p in entries:
-        try:
-            if not p.is_file():
-                continue
-            out.append(p.relative_to(base).as_posix())
-        except (OSError, ValueError):
-            continue
-    return sorted(out)
+    return _list_files(root, "data/profiles", "*.prof")
 
 
 def _safe_int(v, default: int = 0) -> int:
