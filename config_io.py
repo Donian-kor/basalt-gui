@@ -71,6 +71,7 @@ _NUMERIC_FIELDS = {
     ("models", 0, "repetition-penalty"): "float",
     ("models", 0, "penalty-last-n"): "int",
     ("models", 0, "reasoning-budget-tokens"): "int",
+    ("models", 0, "thinking-max-codeblocks"): "int",
     ("engine", "vram-reserve-mib"): "int",
     ("engine", "ram-reserve-mib"): "int",
     ("engine", "resident-budget-gib"): "int",

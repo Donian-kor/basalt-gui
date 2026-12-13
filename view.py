@@ -297,6 +297,11 @@ FIELDS: list[Field] = [
           "제한이 없으면 answer-room(auto, 기본값)이 답변 공간을 자동 확보하며 thinking을 동적으로 제한합니다.\n"
           "요청이 개별 예산을 지정하면 그쪽이 우선합니다.",
           0, lo=0, hi=1048576, step=256),
+    Field(("models", 0, "thinking-max-codeblocks"), "생각 코드블록 제한", "int",
+          "답변 전 생각(추론) 구간에서 완성된 코드블록(```) 개수 상한.\n"
+          "이 개수에 도달하면 생각을 닫고 답변으로 넘어갑니다. 0 = 끄기.\n"
+          "코드 초안을 반복해 쓰는 무한 루프를 막는 안전장치입니다. 공식 예시는 6~8개입니다.",
+          None, lo=0, hi=1048576),
     # ---- 엔진 (engine) ----
     Field(("engine", "vram-reserve-mib"), "VRAM 예비 (MiB)", "int",
           "Windows(WDDM)가 쓰는 몫을 남겨둡니다. 모델이 더 필요하면 올립니다.\n"
@@ -740,6 +745,10 @@ class MainWindow(QMainWindow):
         subtitle = QLabel("설정 저장 · 서버 제어 · 상태와 로그를 한곳에서 관리합니다")
         subtitle.setProperty("hint", "true")
         title_col.addWidget(subtitle)
+        self.version_label = QLabel("Basalt 버전 확인 중…")
+        self.version_label.setProperty("hint", "true")
+        self.version_label.setAccessibleName("현재 Basalt 버전")
+        title_col.addWidget(self.version_label)
         header_row.addLayout(title_col, 1)
         self.server_big_label = QLabel("● 서버 확인 중…")
         self.server_big_label.setObjectName("serverBadge")
@@ -870,7 +879,7 @@ class MainWindow(QMainWindow):
         check_btn.setProperty("flat", "true")
         _set_button_icon(check_btn, QStyle.StandardPixmap.SP_BrowserReload,
                          "서버 상태 다시 확인", icon_only=True)
-        check_btn.clicked.connect(self._on_check)
+        check_btn.clicked.connect(lambda: self._on_check(True))
         action_row.addWidget(check_btn)
         web_btn = QPushButton()
         web_btn.setProperty("flat", "true")
@@ -2004,6 +2013,9 @@ class MainWindow(QMainWindow):
         self.ctrl.saved.connect(self._on_saved)
         self.ctrl.restored.connect(self._on_loaded)
         self.ctrl.health.connect(self._on_health)
+        version_signal = getattr(self.ctrl, "basalt_version", None)
+        if version_signal is not None:
+            version_signal.connect(self._on_basalt_version)
         self.ctrl.error.connect(self._on_error)
         self.ctrl.busy_changed.connect(self._set_busy_ui)
         self.ctrl.server_started.connect(self._on_server_started)
@@ -2066,6 +2078,10 @@ class MainWindow(QMainWindow):
             port = 8080
         self._start_status_streams(host, port)
         self.ctrl.check(host, port)
+        try:
+            self.ctrl.fetch_version(host, port)
+        except Exception:  # noqa: BLE001 - 버전 표시는 부가 정보라 로드를 막지 않는다
+            pass
 
     def _remember_orig_paths(self, cfg: dict):
         self._orig_paths = {f.path for f in FIELDS if config_io.has_path(cfg, f.path)}
@@ -2241,7 +2257,7 @@ class MainWindow(QMainWindow):
         if path:
             self._set_path_and_load(path)
 
-    def _on_check(self):
+    def _on_check(self, fetch_version: bool = False):
         host = str(self._value(("server", "host")) or "127.0.0.1")
         try:
             port = int(self._value(("server", "port")) or 8080)
@@ -2251,6 +2267,19 @@ class MainWindow(QMainWindow):
         self._set_server_big_state("")
         self._start_status_streams(host, port)
         self.ctrl.check(host, port)
+        if fetch_version:
+            try:
+                self.ctrl.fetch_version(host, port)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _on_basalt_version(self, version):
+        """조회한 현재 Basalt 버전을 제목 아래에 표시한다."""
+        label = getattr(self, "version_label", None)
+        if label is None:
+            return
+        text = str(version or "").strip()
+        label.setText(f"Basalt {text}" if text else "Basalt 버전 확인 불가")
 
     # -- 서버 시작/끄기(기능 2) ---------------------------------------------
     def _editing_default_config(self) -> bool:
@@ -2623,6 +2652,12 @@ class MainWindow(QMainWindow):
             if self._server_op:
                 self._server_op = None
             self.statusBar().showMessage("서버가 실행 중입니다.", 8000)
+            # 방금 뜬 서버의 실제 버전을 /props로 다시 읽는다.
+            try:
+                host, port = self._status_host_port()
+                self.ctrl.fetch_version(host, port)
+            except Exception:  # noqa: BLE001
+                pass
         self._update_button_states()
 
     def _on_error(self, kind_msg):

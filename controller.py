@@ -10,6 +10,7 @@ Signal 페이로드:
 - restored: loaded와 같은 dict
 - saved:   (백업 경로, 저장한 설정dict, 변경 내역 문자열 목록)
 - health:  상태 문자열("ok"/"down"/"http-500"/"stalled" 등)
+- basalt_version: 실행 중 서버(/props) 또는 설치된 엔진(basalt --version)의 버전 문자열
 - error:   (종류, 메시지) 튜플. 종류는 "load"/"save"/"restore"/"health"/"start"/"stop"
 - busy_changed: 저장/되돌리기/서버 작업 중 여부(bool)
 - server_started: {"status": "launched", ...} — 시작 명령을 서브프로세스로 넘긴 직후
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 import socket
 import subprocess
@@ -182,6 +184,56 @@ def _port_open(host: str, port: int, timeout: float = 2.0) -> bool:
             return True
     except OSError:
         return False
+
+
+def _clean_basalt_version(text) -> str:
+    """'basalt 0.7.3'·'v0.7.3' 같은 버전 표시를 숫자만 남긴다."""
+    value = str(text or "").strip()
+    if value.lower().startswith("basalt "):
+        value = value[7:].strip()
+    lines = value.splitlines()
+    value = lines[0].strip() if lines else ""
+    if len(value) > 1 and value[0] in "vV" and value[1].isdigit():
+        value = value[1:]
+    return value
+
+
+def _installed_basalt_version() -> str:
+    """설치된 엔진 바이너리의 버전을 읽는다(서버가 꺼져 있을 때 사용)."""
+    exe = config_io.BASALT_ROOT / "bin" / "basalt"
+    if os.name == "nt":
+        exe = exe.with_suffix(".exe")
+    kwargs = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        run = subprocess.run(
+            [str(exe), "--version"], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=5, **kwargs)
+    except Exception:  # noqa: BLE001 - 버전 확인 실패는 기능 오류로 보지 않는다
+        return ""
+    return _clean_basalt_version(run.stdout or run.stderr)
+
+
+def _basalt_version_payload(host: str, port: int) -> str:
+    """실행 중 서버의 /props 버전을 우선하고, 없으면 설치본 버전을 돌려준다."""
+    try:
+        req = Request(f"http://{host}:{int(port)}/props",
+                      headers={"Accept": "application/json"})
+        with urlopen(req, timeout=3) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+        if isinstance(data, dict):
+            basalt = data.get("basalt")
+            if isinstance(basalt, dict):
+                version = _clean_basalt_version(basalt.get("version"))
+                if version:
+                    return version
+            version = _clean_basalt_version(data.get("build_info"))
+            if version:
+                return version
+    except Exception:  # noqa: BLE001 - 서버가 없으면 설치본 버전으로 대체한다
+        pass
+    return _installed_basalt_version()
 
 
 def _start_command() -> tuple[list[str], str, int]:
@@ -673,6 +725,7 @@ class Controller(QObject):
     saved = Signal(object)     # (백업 경로, 저장한 설정dict, 변경 내역 목록)
     restored = Signal(object)  # loaded와 같은 dict
     health = Signal(object)
+    basalt_version = Signal(str)  # 현재 Basalt 버전("0.7.3" 등, 실패 시 "")
     error = Signal(object)     # (종류, 메시지) 튜플
     busy_changed = Signal(bool)
     server_started = Signal(object)  # {"status": "launched", ...} dict
@@ -700,6 +753,7 @@ class Controller(QObject):
         self._restart_pending = False  # 끄기 성공 후 시작으로 이어지는 재시작 체인
         self._last_host = "127.0.0.1"  # check()로 확인한 마지막 주소(끄기 검증에 사용)
         self._last_port = 8080
+        self._version_busy = False     # 버전 조회 중복 실행 방지
         # 서버 상태 스트림 워커(주소/키가 같으면 다시 만들지 않는다).
         self._streams: list[SseWorker] = []
         self._stream_keys: dict[str, tuple] = {}  # 경로 -> (host, port, key)
@@ -716,6 +770,10 @@ class Controller(QObject):
         return w
 
     def _handle_done(self, kind, result, done_signal):
+        if kind == "version":
+            self._version_busy = False
+            done_signal.emit(result if isinstance(result, str) else str(result or ""))
+            return
         if kind in ("save", "restore"):
             self._busy = False
             self.busy_changed.emit(False)
@@ -744,6 +802,10 @@ class Controller(QObject):
         done_signal.emit(result)
 
     def _handle_failed(self, kind, msg):
+        if kind == "version":
+            # 버전은 표시용 정보라 실패해도 오류 창으로 알리지 않는다.
+            self._version_busy = False
+            return
         if kind in ("save", "restore"):
             self._busy = False
             self.busy_changed.emit(False)
@@ -779,6 +841,7 @@ class Controller(QObject):
         self._workers = []
         self._busy = False
         self._server_busy = False
+        self._version_busy = False
         self.stop_streams()
 
     # -- 서버 상태 스트림(뷰가 호출) ------------------------------------------
@@ -909,6 +972,15 @@ class Controller(QObject):
         except (TypeError, ValueError):
             pass
         self._submit("health", config_io.health, self.health, host, port)
+
+    def fetch_version(self, host: str, port: int) -> bool:
+        """현재 Basalt 버전을 백그라운드로 조회한다(이미 조회 중이면 건너뜀)."""
+        if self._version_busy:
+            return False
+        self._version_busy = True
+        self._submit("version", _basalt_version_payload, self.basalt_version,
+                     str(host), int(port))
+        return True
 
     def restore(self, backup: str):
         if self._busy:
