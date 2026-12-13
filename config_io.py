@@ -22,7 +22,7 @@ from urllib.request import urlopen
 DEFAULT_CONFIG = Path("C:/basalt/basalt_config.json")
 BASALT_ROOT = DEFAULT_CONFIG.parent
 
-BACKUP_KEEP_LIMIT = 20  # 자동 백업은 최근 이 개수만 남기고 오래된 것부터 지운다.
+BACKUP_KEEP_LIMIT = 1   # 자동 백업은 최근 1개만 남긴다(파일명에 날짜·시각 포함).
 
 # 이 기계(Ryzen 5 9600X / RTX 5060 8GB / 32GB)에서 이번 세션에 검증된 최적값.
 # 값은 측정 로그 기반이며, 각 항목의 도움말(라벨 툴팁)에 근거가 적혀 있다.

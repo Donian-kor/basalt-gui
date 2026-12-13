@@ -157,11 +157,12 @@ class SaveRestoreTest(TempDirCase):
             created.append(b)
         new_backup = config_io.save(p, _healthy_cfg())
         remaining = config_io.backups(p)
-        self.assertEqual(len(remaining), config_io.BACKUP_KEEP_LIMIT)
-        self.assertIn(Path(new_backup), remaining)
-        # 가장 오래된 것부터 지워진다
+        # 최근 1개(방금 만든 백업)만 남고 나머지는 지워진다
+        self.assertEqual(remaining, [Path(new_backup)])
         self.assertNotIn(created[0], remaining)
-        self.assertIn(created[-1], remaining)
+        self.assertNotIn(created[-1], remaining)
+        # 파일명에 날짜(YYYYMMDD)가 들어 있다
+        self.assertTrue(Path(new_backup).name.split(".bak-")[1][:8].isdigit())
 
     def test_restore_overwrites_and_backs_up_current(self):
         p = self.write_json("c.json", _healthy_cfg())
