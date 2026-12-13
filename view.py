@@ -523,36 +523,6 @@ def _gui_log_path() -> str:
     return os.path.join(base, "BasaltGui", "basalt_gui.log")
 
 
-def _read_log_tail(path: str, limit: int = 1000) -> list[str]:
-    """로그 파일 끝에서 마지막 limit줄만 읽는다(파일이 커도 시작이 느리지 않게)."""
-    if limit <= 0:
-        return []
-    try:
-        if not os.path.isfile(path):
-            return []
-        with open(path, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            size = f.tell()
-            if size == 0:
-                return []
-            block_size = 65536
-            data = b""
-            pos = size
-            while pos > 0:
-                read_size = min(block_size, pos)
-                pos -= read_size
-                f.seek(pos)
-                data = f.read(read_size) + data
-                if data.count(b"\n") > limit:
-                    break
-            lines = data.splitlines()
-            if pos > 0 and lines:
-                lines = lines[1:]  # 블록 중간에서 잘린 첫 줄은 버린다.
-            return [line.decode("utf-8", "replace") for line in lines[-limit:]]
-    except Exception:  # noqa: BLE001 - 로그 복원 실패가 앱 시작을 막지 않는다
-        return []
-
-
 def _read_window_json() -> dict:
     """창 상태 파일 전체를 읽는다. 없거나 망가졌으면 {}."""
     try:
@@ -740,9 +710,7 @@ class MainWindow(QMainWindow):
         self._table_width_timer.setInterval(400)
         self._table_width_timer.timeout.connect(self._save_table_widths_now)
 
-        self._load_previous_logs()
         self._build()
-        self._render_log_ticker_latest()
         self._tables_ready = True  # 빌드 중 폭 설정은 저장을(trigger)하지 않는다
         self._connect()
         self.ctrl.load()
@@ -1724,13 +1692,6 @@ class MainWindow(QMainWindow):
             color = _log_color(self._last_log_line)
             self.ticker_label.setStyleSheet(
                 f"color: {color.name()};" if color is not None else "")
-
-    def _load_previous_logs(self):
-        """지난 실행의 로그 마지막 1000줄을 버퍼에 복원한다."""
-        lines = _read_log_tail(self._log_file_path, 1000)
-        if lines:
-            self._log_buffer = list(lines)
-            self._last_log_line = lines[-1]
 
     def _ensure_log_file(self) -> bool:
         """로그 파일을 덧붙이기 모드로 연다. 처음 열 때 재시작 구분선을 남긴다."""
