@@ -1,0 +1,452 @@
+"""Basalt 설정 파일(basalt_config.json) 모델 레이어.
+
+Qt에 의존하지 않는 순수 파이썬. 읽기/쓰기/검증/백업/BOM 방지/헬스체크를 담당한다.
+BOM 주의: 엔진은 BOM이 붙은 JSON을 거부한다("Unexpected UTF-8 BOM").
+우리 도구는 BOM을 떼어 메모리로 읽고, 항상 BOM 없는 UTF-8로 저장한다.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import tempfile
+from datetime import datetime
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
+
+# 이 도구는 어느 폴더에 있어도 동작한다. 기본값은 Basalt 설치 폴더의 설정 파일.
+# BASALT_ROOT는 설치 루트(C:/basalt)로, 모델 상대경로 확인 등에 쓴다.
+DEFAULT_CONFIG = Path("C:/basalt/basalt_config.json")
+BASALT_ROOT = DEFAULT_CONFIG.parent
+
+# 이 기계(Ryzen 5 9600X / RTX 5060 8GB / 32GB)에서 이번 세션에 검증된 최적값.
+# 값은 측정 로그 기반이며, 각 항목의 도움말(라벨 툴팁)에 근거가 적혀 있다.
+MACHINE_OPTIMAL = {
+    ("models", 0, "gpu"): "0",
+    ("models", 0, "kv"): "nvfp4",
+    ("models", 0, "max-context"): 122880,
+    ("models", 0, "max-running"): 1,
+    ("models", 0, "drafter"): "mtp",
+    ("models", 0, "spec"): 8,
+    ("models", 0, "fit-max-tokens"): True,
+    ("models", 0, "vision"): "off",
+    ("models", 0, "reasoning-budget-tokens"): 0,
+    ("engine", "vram-reserve-mib"): 1024,
+    ("engine", "ram-reserve-mib"): 4096,
+    ("engine", "resident-budget-gib"): 9,
+    ("engine", "checkpoint-pool-mib"): 2048,
+    ("engine", "prefill-cpu-share"): 0.50,
+    ("engine", "pool-workers"): 4,
+    ("engine", "ple-io"): "direct",
+    ("engine", "stall-seconds"): 300,
+    ("server", "host"): "127.0.0.1",
+    ("server", "port"): 8080,
+    ("server", "open"): True,
+}
+
+# 메모리 여유 우선 프리셋: 속도를 내려주는 대신 VRAM/RAM을 가장 아낀다.
+MEMORY_LEAN = {
+    ("models", 0, "kv"): "nvfp4",
+    ("models", 0, "max-context"): 61440,
+    ("models", 0, "drafter"): "mtp",
+    ("models", 0, "spec"): 0,
+    ("models", 0, "vision"): "off",
+    ("engine", "resident-budget-gib"): 5,
+    ("engine", "ram-reserve-mib"): 4096,
+    ("engine", "pool-workers"): 4,
+}
+
+FOUR_BIT_KV = {"nvfp4", "q4_0", "k8v4", "k8v5"}
+
+# 숫자여야 하는 필드: 경로 -> "int" | "float". 문자열 숫자가 아닌 값은 ConfigError.
+_NUMERIC_FIELDS = {
+    ("models", 0, "max-context"): "int",
+    ("models", 0, "max-running"): "int",
+    ("models", 0, "spec"): "int",
+    ("models", 0, "temperature"): "float",
+    ("models", 0, "presence-penalty"): "float",
+    ("models", 0, "repetition-penalty"): "float",
+    ("models", 0, "penalty-last-n"): "int",
+    ("models", 0, "reasoning-budget-tokens"): "int",
+    ("engine", "vram-reserve-mib"): "int",
+    ("engine", "ram-reserve-mib"): "int",
+    ("engine", "resident-budget-gib"): "int",
+    ("engine", "checkpoint-pool-mib"): "int",
+    ("engine", "prefill-cpu-share"): "float",
+    ("engine", "pool-workers"): "int",
+    ("engine", "stall-seconds"): "int",
+    ("server", "port"): "int",
+}
+
+
+class ConfigError(Exception):
+    """설정 파일을 읽거나 쓸 수 없을 때."""
+
+
+def _has_bom(path: Path) -> bool:
+    with open(path, "rb") as f:
+        return f.read(3) == b"\xef\xbb\xbf"
+
+
+def load(path: str | Path) -> tuple[dict, bool]:
+    """JSON 설정을 읽는다. (설정, BOM 있었는지 여부)를 돌려준다.
+
+    BOM이 붙은 파일도 utf-8-sig로 읽어 정상 로드한다(저장 시 BOM 없이 고쳐진다).
+    구조가 이상하거나 숫자 필드에 숫자가 아닌 값이 있으면 한국어 ConfigError를 낸다.
+    """
+    p = Path(path)
+    if not p.exists():
+        raise ConfigError(f"설정 파일이 없습니다: {p}")
+    try:
+        had_bom = _has_bom(p)
+    except OSError as e:
+        raise ConfigError(f"설정 파일을 읽을 수 없습니다: {p}\n{e}") from e
+    try:
+        # utf-8-sig는 처음의 BOM만 떼고 읽는다(BOM이 없으면 일반 utf-8과 같다).
+        with open(p, encoding="utf-8-sig") as f:
+            cfg = json.load(f)
+    except json.JSONDecodeError as e:
+        raise ConfigError(f"JSON 파싱 실패: {e}") from e
+    except UnicodeDecodeError as e:
+        raise ConfigError(f"설정 파일을 UTF-8로 읽을 수 없습니다: {e}") from e
+    except OSError as e:
+        raise ConfigError(f"설정 파일을 읽을 수 없습니다: {p}\n{e}") from e
+    if not isinstance(cfg, dict):
+        raise ConfigError("설정 파일 최상단은 객체({})여야 합니다")
+    _validate_structure(cfg)
+    _coerce_numeric_fields(cfg)
+    return cfg, had_bom
+
+
+def _validate_structure(cfg: dict) -> None:
+    """models/engine/server 구조를 확인한다. 없는 engine/server는 빈 dict로 만든다."""
+    models = cfg.get("models")
+    if not isinstance(models, list) or not models:
+        raise ConfigError(
+            "설정 구조 오류: models는 비어 있지 않은 목록이어야 합니다. "
+            "파일이 손상됐거나 다른 JSON 파일일 수 있습니다.")
+    if not isinstance(models[0], dict):
+        raise ConfigError(
+            "설정 구조 오류: models의 첫 항목은 객체({})여야 합니다. "
+            "파일이 손상됐거나 다른 JSON 파일일 수 있습니다.")
+    for key in ("engine", "server"):
+        if key not in cfg:
+            cfg[key] = {}
+        elif not isinstance(cfg[key], dict):
+            raise ConfigError(
+                f"설정 구조 오류: {key}는 객체({{}})여야 합니다. "
+                "파일이 손상됐거나 다른 JSON 파일일 수 있습니다.")
+
+
+def _coerce_numeric_fields(cfg: dict) -> None:
+    """숫자 필드를 int/float로 맞춘다. '12k' 같은 문자열이면 ConfigError."""
+    for path, kind in _NUMERIC_FIELDS.items():
+        if not has_path(cfg, path):
+            continue
+        v = get_path(cfg, path)
+        label = ".".join(str(p) for p in path)
+        if isinstance(v, bool):
+            raise ConfigError(f"설정값 오류: {label}에는 숫자가 아닌 값 {v!r}이(가) 있습니다.")
+        if kind == "int":
+            if isinstance(v, int):
+                continue
+            if isinstance(v, float) and v.is_integer():
+                set_path(cfg, path, int(v))
+                continue
+            if isinstance(v, str):
+                try:
+                    set_path(cfg, path, int(v.strip()))
+                    continue
+                except ValueError:
+                    pass
+            raise ConfigError(
+                f"설정값 오류: {label}에는 정수여야 합니다('12k' 같은 글자는 넣을 수 없습니다): {v!r}")
+        else:  # float
+            if isinstance(v, (int, float)):
+                set_path(cfg, path, float(v))
+                continue
+            if isinstance(v, str):
+                try:
+                    set_path(cfg, path, float(v.strip()))
+                    continue
+                except ValueError:
+                    pass
+            raise ConfigError(
+                f"설정값 오류: {label}에는 숫자여야 합니다('12k' 같은 글자는 넣을 수 없습니다): {v!r}")
+
+
+def save(path: str | Path, cfg: dict) -> str:
+    """백업 후 BOM 없는 UTF-8로 원자적으로 저장. 백업 파일 경로를 돌려준다.
+
+    같은 폴더의 임시 파일에 먼저 쓰고 flush+fsync한 뒤 os.replace로 바꾼다.
+    중간에 실패하면 임시 파일을 지우고 ConfigError를 내므로 파일이 반쯤 깨지지 않는다.
+    """
+    p = Path(path)
+    now = datetime.now()
+    # 초 단위에 밀리초(마이크로초 앞 3자리)를 붙여 같은 초의 두 저장이 덮어쓰지 않게 한다.
+    stamp = now.strftime("%Y%m%d-%H%M%S-%f")[:-3]
+    backup = p.with_name(f"{p.name}.bak-{stamp}")
+    tmp_path: Path | None = None
+    try:
+        if p.exists():
+            shutil.copy2(p, backup)
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(p.parent), prefix=f".{p.name}.", suffix=".tmp")
+        tmp_path = Path(tmp_name)
+        # encoding='utf-8' 은 BOM을 쓰지 않는다 (utf-8-sig만 BOM).
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, p)
+        tmp_path = None
+    except Exception as e:  # noqa: BLE001 - 디스크 오류를 ConfigError로 감싸 보여준다
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise ConfigError(f"저장 실패: {p}\n{e}") from e
+    return str(backup)
+
+
+def backups(path: str | Path) -> list[Path]:
+    """백업 파일을 최신순으로. basalt_config.json.bak-* 패턴."""
+    p = Path(path)
+
+    def _mtime(x: Path) -> float:
+        try:
+            return x.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    items = sorted(p.parent.glob(f"{p.name}.bak-*"), key=_mtime, reverse=True)
+    return [x for x in items if x.is_file()]
+
+
+def restore(path: str | Path, backup: str | Path) -> dict:
+    """백업 파일에서 설정을 읽어 현재 파일로 덮어쓴다(덮어쓰기 전 자동 백업)."""
+    p = Path(path)
+    cfg, _had_bom = load(backup)
+    save(p, cfg)
+    return cfg
+
+
+def list_models(root: str | Path) -> list[str]:
+    """root/models 폴더 아래의 *.basalt 모델 팩을 정렬된 상대경로 문자열로 돌려준다.
+
+    반환 예: ["models/qwen-coder-30b.basalt", ...] (항상 / 구분자, models/ 접두어).
+    폴더가 없거나 읽을 수 없으면 빈 목록. 파일만 세고 폴더는 제외한다.
+    """
+    base = Path(root)
+    models_dir = base / "models"
+    try:
+        entries = list(models_dir.glob("*.basalt"))
+    except OSError:
+        return []
+    out: list[str] = []
+    for p in entries:
+        try:
+            if not p.is_file():
+                continue
+            out.append(p.relative_to(base).as_posix())
+        except (OSError, ValueError):
+            continue
+    return sorted(out)
+
+
+def list_profiles(root: str | Path) -> list[str]:
+    """root/data/profiles 폴더 아래의 *.prof 프로필을 정렬된 상대경로로 돌려준다.
+
+    반환 예: ["data/profiles/qwen4exp-40x256.prof", ...] (항상 / 구분자).
+    폴더가 없거나 읽을 수 없으면 빈 목록. 파일만 세고 폴더는 제외한다.
+    """
+    base = Path(root)
+    profiles_dir = base / "data" / "profiles"
+    try:
+        entries = list(profiles_dir.glob("*.prof"))
+    except OSError:
+        return []
+    out: list[str] = []
+    for p in entries:
+        try:
+            if not p.is_file():
+                continue
+            out.append(p.relative_to(base).as_posix())
+        except (OSError, ValueError):
+            continue
+    return sorted(out)
+
+
+def _safe_int(v, default: int = 0) -> int:
+    if isinstance(v, bool):
+        return default
+    try:
+        return int(float(v)) if isinstance(v, str) else int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def validate(cfg: dict) -> list[str]:
+    """저장 전 확인할 경고 문장들(한국어). 치명적 오류가 아니면 저장은 허용.
+
+    구조가 이상해도 예외 없이 경고로 돌려준다(방어).
+    """
+    out: list[str] = []
+    if not isinstance(cfg, dict):
+        return ["설정 전체가 객체({})가 아닙니다. 저장 전에 파일을 확인하세요."]
+    models = cfg.get("models")
+    if not isinstance(models, list) or not models or not isinstance(models[0], dict):
+        out.append("models 설정이 비어 있거나 잘못됐습니다. 파일 구조를 확인하세요.")
+        m = {}
+    else:
+        m = models[0]
+    kv = m.get("kv")
+    spec = _safe_int(m.get("spec", 0) or 0)
+    vision = m.get("vision")
+    ctx = _safe_int(m.get("max-context", 0) or 0)
+    eng = cfg.get("engine", {})
+    if not isinstance(eng, dict):
+        out.append("engine 설정이 잘못됐습니다. 파일 구조를 확인하세요.")
+        eng = {}
+    budget = _safe_int(eng.get("resident-budget-gib", 0) or 0)
+
+    if kv in FOUR_BIT_KV:
+        out.append("선택한 KV는 4-bit 계열입니다. --kv-resident 옵션과는 함께 쓸 수 없습니다"
+                   "(이 도구에는 kv-resident 설정이 없어 해당 없음).")
+    if spec in (0, 1):
+        out.append(f"spec={spec}: 예측 드래프터를 로드하지 않습니다. 실측으로 이 기기에서 "
+                   "생성 속도가 26~57% 낮아집니다(51~53 → 68~80 t/s).")
+    if vision == "off":
+        out.append("vision=off: 이미지가 들어온 요청은 오류가 납니다. 이미지를 쓸 일이 "
+                   "있으면 dynamic으로 두세요.")
+    if ctx < 8192:
+        out.append(f"max-context가 {ctx}로 엔진 기본(8192)보다 작습니다.")
+    if budget <= 0:
+        out.append("resident-budget-gib가 0이면 RAM 상주 전문가를 쓰지 않습니다(느려짐).")
+    server = cfg.get("server", {})
+    if not isinstance(server, dict):
+        out.append("server 설정이 잘못됐습니다. 파일 구조를 확인하세요.")
+        server = {}
+    host = server.get("host")
+    if host not in ("127.0.0.1", "localhost"):
+        out.append(f"서버 주소가 {host}입니다. 외부에서 접근될 수 있어 보안에 주의하세요.")
+    model_path = str(m.get("model", ""))
+    if model_path:
+        direct = BASALT_ROOT / model_path
+        absolute = Path(model_path)
+        if not direct.exists() and not absolute.exists() and not model_path.startswith("models/"):
+            out.append(f"모델 파일을 찾을 수 없습니다: {model_path}")
+    return out
+
+
+def diff(before: dict, after: dict, watched: list[tuple]) -> list[str]:
+    """wanted 키들의 변경 내역을 '항목: 이전 → 이후' 문자열로.
+    models[0] 같은 리스트 경로도 get_path가 처리한다."""
+    lines = []
+    for path in watched:
+        old, new = get_path(before, path), get_path(after, path)
+        if old != new:
+            label = ".".join(str(p) for p in path)
+            lines.append(f"{label}: {old} → {new}")
+    return lines
+
+
+def get_path(cfg: dict, path: tuple):
+    """('models', 0, 'kv') 같은 중첩 경로로 값을 읽는다(없으면 None)."""
+    cur = cfg
+    for p in path:
+        if isinstance(cur, list):
+            try:
+                idx = int(p)
+            except (TypeError, ValueError):
+                return None
+            if idx < 0 or idx >= len(cur):
+                return None
+            cur = cur[idx]
+        elif isinstance(cur, dict):
+            cur = cur.get(p)
+        else:
+            return None
+        if cur is None:
+            return None
+    return cur
+
+
+def has_path(cfg, path: tuple) -> bool:
+    """경로가 설정에 실제로 있는지(값이 None인지와 무관하게) 확인한다."""
+    cur = cfg
+    for p in path:
+        if isinstance(cur, list):
+            try:
+                idx = int(p)
+            except (TypeError, ValueError):
+                return False
+            if idx < 0 or idx >= len(cur):
+                return False
+            cur = cur[idx]
+        elif isinstance(cur, dict):
+            if p not in cur:
+                return False
+            cur = cur[p]
+        else:
+            return False
+    return True
+
+
+def set_path(cfg: dict, path: tuple, value) -> None:
+    """중첩 경로에 값을 쓴다. 없는 구조는 필요에 맞게 만들어 넣는다(방어)."""
+    cur = cfg
+    for i, p in enumerate(path[:-1]):
+        next_p = path[i + 1]
+        if isinstance(cur, list):
+            try:
+                idx = int(p)
+            except (TypeError, ValueError):
+                return
+            while len(cur) <= idx:
+                cur.append({})
+            if not isinstance(cur[idx], (dict, list)):
+                cur[idx] = [] if isinstance(next_p, int) else {}
+            cur = cur[idx]
+        elif isinstance(cur, dict):
+            if p not in cur or not isinstance(cur[p], (dict, list)):
+                cur[p] = [] if isinstance(next_p, int) else {}
+            cur = cur[p]
+        else:
+            return
+    last = path[-1]
+    if isinstance(cur, list):
+        try:
+            idx = int(last)
+        except (TypeError, ValueError):
+            return
+        while len(cur) <= idx:
+            cur.append(None)
+        cur[idx] = value
+    elif isinstance(cur, dict):
+        cur[last] = value
+
+
+def health(host: str, port: int, timeout: float = 3.0) -> str:
+    """서버 /health 확인. 응답이 오면 'ok', 꺼져 있으면 'down', 연결했으나 무응답이면 'stalled'."""
+    url = f"http://{host}:{port}/health"
+    try:
+        with urlopen(url, timeout=timeout) as r:
+            if r.status == 200:
+                return "ok"
+            return f"http-{r.status}"
+    except HTTPError as e:
+        return f"http-{e.code}"
+    except socket.timeout:
+        return "stalled"
+    except URLError as e:
+        if isinstance(getattr(e, "reason", None), (socket.timeout, TimeoutError)):
+            return "stalled"
+        return "down"
+    except Exception:
+        return "down"
