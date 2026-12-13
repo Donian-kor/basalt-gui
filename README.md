@@ -5,7 +5,7 @@ Basalt LLM 엔진의 설정 파일(`basalt_config.json`)을 GUI로 편집하고,
 
 ## 실행 방법
 
-- `config-gui.pyw`를 더블클릭합니다 (콘솔 없는 실행, PySide6 확인 후 재실행).
+- `basalt-gui.pyw`를 더블클릭합니다 (콘솔 없는 실행, PySide6 확인 후 재실행).
 - 또는 프로젝트 루트에서: `python -m basalt_gui.view`
 
 PySide6가 필요합니다. 이 도구는 Basalt 설치 폴더(`C:\basalt`)를 기준으로 동작합니다.
@@ -13,7 +13,7 @@ PySide6가 필요합니다. 이 도구는 Basalt 설치 폴더(`C:\basalt`)를 �
 ## 폴더 구조
 
 ```text
-config-gui.pyw     런처 (PySide6 확인, 후보 인터프리터 탐색)
+basalt-gui.pyw     런처 (PySide6 확인, 후보 인터프리터 탐색)
 basalt_gui/        앱 패키지
   config_io.py       설정 모델: 로드/저장(원자적)/백업/검증/헬스체크 (Qt 무의존)
   controller.py      컨트롤러: QThread 워커, SSE 스트림, 서버 시작/끄기
