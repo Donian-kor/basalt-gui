@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections import deque
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QStyleOption, QWidget, QStyle
 
 
@@ -113,6 +113,12 @@ class Sparkline(QWidget):
             self._draw_label(painter, rect)
             painter.end()
             return
+        # 옅은 기준선 두 개: 수치 변화를 읽되 그래프가 카드보다 튀지 않게 한다.
+        grid_pen = QPen(QColor("#E2E8F0"), 1, Qt.PenStyle.DotLine)
+        painter.setPen(grid_pen)
+        for ratio in (1 / 3, 2 / 3):
+            y = rect.top() + rect.height() * ratio
+            painter.drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y))
         lo, hi = _scale(values, self._fixed_max)
         step = rect.width() / (len(values) - 1)
         points = [
@@ -123,14 +129,19 @@ class Sparkline(QWidget):
         # 면적(선 아래를 옅게 칠한다)
         fill = QPolygonF([QPointF(points[0].x(), rect.bottom())] + points
                          + [QPointF(points[-1].x(), rect.bottom())])
-        area_color = QColor(self._color)
-        area_color.setAlpha(40)
+        area_top = QColor(self._color)
+        area_top.setAlpha(64)
+        area_bottom = QColor(self._color)
+        area_bottom.setAlpha(8)
+        gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+        gradient.setColorAt(0, area_top)
+        gradient.setColorAt(1, area_bottom)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(area_color)
+        painter.setBrush(gradient)
         painter.drawPolygon(fill)
         # 선
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        pen = QPen(self._color, 1.5)
+        pen = QPen(self._color, 1.8)
         painter.setPen(pen)
         painter.drawPolyline(QPolygonF(points))
         # 마지막 값 점
@@ -150,7 +161,9 @@ class Sparkline(QWidget):
         painter.setFont(font)
         band = QRectF(rect.left() + 2, rect.top() + 1,
                       max(0.0, rect.width() - 4), 16)
-        painter.fillRect(band, QColor(255, 255, 255, 225))
-        painter.setPen(QColor("#334155"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(248, 250, 252, 235))
+        painter.drawRoundedRect(band, 4, 4)
+        painter.setPen(QColor("#0F172A"))
         painter.drawText(band, Qt.AlignmentFlag.AlignHCenter
                          | Qt.AlignmentFlag.AlignVCenter, self._label)

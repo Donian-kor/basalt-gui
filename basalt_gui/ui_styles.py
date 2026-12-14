@@ -2,14 +2,23 @@
 
 
 # 디자인 토큰(pyside6-gui-design): 라이트 테마, 대비 4.5:1 이상
-C_PRIMARY = "#2563EB"
+C_PRIMARY = "#4F46E5"
+C_BACKGROUND = "#F5F7FB"
+C_CARD = "#FFFFFF"
+C_TEXT = "#0F172A"
+C_MUTED = "#64748B"
+C_BORDER = "#E2E8F0"
 STYLESHEET = f"""
 QWidget {{
     font-family: "Segoe UI", "Malgun Gothic", sans-serif;
     font-size: 11pt;
     color: #1E293B;
 }}
-QMainWindow, QDialog {{ background-color: #F1F5F9; }}
+QMainWindow, QDialog {{ background-color: {C_BACKGROUND}; }}
+QWidget#statusPage, QWidget#dashboardViewport, QWidget#dashboardContent,
+QScrollArea#statusScroll, QScrollArea#statusScroll > QWidget > QWidget {{
+    background-color: {C_BACKGROUND};
+}}
 QLabel, QCheckBox {{ background: transparent; }}
 QLabel[hint="true"] {{ color: #64748B; }}
 QLabel[title="true"] {{ font-size: 18pt; font-weight: 700; color: #0F172A; }}
@@ -35,6 +44,51 @@ QLabel#serverBadge[state="down"] {{
 QLabel#serverBadge[state="checking"] {{
     color: #92400E; background-color: #FEF3C7; border: 1px solid #FCD34D;
 }}
+/* 상태 탭 히어로: 실시간 연결과 모델을 가장 먼저 읽게 하는 어두운 앵커 */
+QGroupBox[hero="true"] {{
+    border: 1px solid #312E81;
+    border-radius: 12px;
+    margin-top: 12px;
+    padding-top: 10px;
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                                      stop:0 #172554, stop:1 #312E81);
+}}
+QGroupBox[hero="true"]::title {{
+    color: #C7D2FE;
+    background-color: #172554;
+    font-size: 10pt;
+    font-weight: 700;
+}}
+QLabel[heroModel="true"] {{ color: #FFFFFF; font-size: 14pt; font-weight: 700; }}
+QLabel[heroHint="true"] {{ color: #C7D2FE; font-size: 10pt; }}
+QLabel#connBadge {{
+    border-radius: 10px;
+    padding: 4px 10px;
+    font-size: 10pt;
+    font-weight: 700;
+}}
+QLabel#connBadge[state="ok"] {{
+    color: #D1FAE5; background-color: #065F46; border: 1px solid #10B981;
+}}
+QLabel#connBadge[state="checking"] {{
+    color: #FEF3C7; background-color: #92400E; border: 1px solid #F59E0B;
+}}
+QLabel#connBadge[state="down"] {{
+    color: #FEE2E2; background-color: #991B1B; border: 1px solid #EF4444;
+}}
+QPushButton[heroButton="true"] {{
+    color: #F8FAFC;
+    background-color: #334155;
+    border: 1px solid #64748B;
+}}
+QPushButton[heroButton="true"]:hover {{
+    color: #FFFFFF; background-color: #475569; border-color: #A5B4FC;
+}}
+QPushButton[heroButton="true"]:pressed {{ background-color: #1E293B; }}
+QLineEdit[heroInput="true"] {{
+    color: #FFFFFF; background-color: #1E293B; border: 1px solid #64748B;
+}}
+QLineEdit[heroInput="true"]:focus {{ border: 2px solid #A5B4FC; }}
 QTabWidget::pane {{
     border: 1px solid #DCE3EC;
     border-radius: 8px;
@@ -77,10 +131,30 @@ QGroupBox::title {{
 QGroupBox[metric="true"] {{ margin-top: 10px; padding-top: 6px; }}
 QGroupBox[metric="true"]::title {{ color: #64748B; font-weight: 600; }}
 QLabel[metricValue="true"] {{
-    color: #0F172A;
+    color: {C_TEXT};
     font-size: 14pt;
     font-weight: 700;
     padding: 0px 2px 4px 2px;
+}}
+/* KPI: 얇은 컬러 액센트와 보조 설명으로 네 지표를 빠르게 구분 */
+QFrame[kpiCard="true"] {{
+    background-color: {C_CARD};
+    border: 1px solid {C_BORDER};
+    border-top: 3px solid #4F46E5;
+    border-radius: 10px;
+}}
+QFrame[kpiCard="true"]:hover {{ border-color: #A5B4FC; }}
+QFrame[kpiCard="true"][tone="cyan"] {{ border-top-color: #0891B2; }}
+QFrame[kpiCard="true"][tone="violet"] {{ border-top-color: #7C3AED; }}
+QFrame[kpiCard="true"][tone="amber"] {{ border-top-color: #D97706; }}
+QLabel[kpiTitle="true"] {{ color: #334155; font-size: 10pt; font-weight: 700; }}
+QLabel[kpiCaption="true"] {{ color: {C_MUTED}; font-size: 9pt; }}
+QLabel[kpiMarker="true"] {{ color: #4F46E5; font-size: 9pt; }}
+QLabel[kpiMarker="true"][tone="cyan"] {{ color: #0891B2; }}
+QLabel[kpiMarker="true"][tone="violet"] {{ color: #7C3AED; }}
+QLabel[kpiMarker="true"][tone="amber"] {{ color: #D97706; }}
+QLabel[kpiValue="true"] {{
+    color: {C_TEXT}; font-size: 20pt; font-weight: 700; padding: 1px 0px;
 }}
 /* 카드의 '항목: 값' 한 줄 — 값이 바로 옆에 붙고 크게 읽힌다 */
 QLabel[cardLabel="true"] {{ color: #475569; font-size: 11pt; }}
@@ -94,8 +168,8 @@ QPushButton {{
     min-height: 18px;
     font-weight: 600;
 }}
-QPushButton:hover {{ background-color: #1D4ED8; border-color: #1D4ED8; }}
-QPushButton:pressed {{ background-color: #1E40AF; border-color: #1E40AF; }}
+QPushButton:hover {{ background-color: #4338CA; border-color: #4338CA; }}
+QPushButton:pressed {{ background-color: #3730A3; border-color: #3730A3; }}
 QPushButton:focus {{ border: 2px solid #60A5FA; }}
 QPushButton:disabled {{ background-color: #CBD5E1; border-color: #CBD5E1; color: #64748B; }}
 QPushButton[flat="true"] {{
@@ -161,8 +235,8 @@ QPlainTextEdit {{
     padding: 6px;
 }}
 QHeaderView::section {{
-    background-color: #F1F5F9;
-    color: #334155;
+    background-color: #EEF2FF;
+    color: #3730A3;
     border: none;
     border-right: 1px solid #E2E8F0;
     border-bottom: 1px solid #CBD5E1;
@@ -179,13 +253,35 @@ QGroupBox[card="true"] {{
 }}
 QGroupBox[card="true"]::title {{
     color: #334155;
-    background-color: #F8FAFC;
+    background-color: {C_BACKGROUND};
+    font-weight: 700;
 }}
+/* 시스템 상태: 슬롯·호스트·GPU를 색은 약하게, 구조는 분명하게 구분 */
+QFrame[sectionPanel="true"] {{
+    background-color: #EFF6FF;
+    border: 1px solid #DBEAFE;
+    border-radius: 9px;
+}}
+QFrame[sectionPanel="true"][tone="violet"] {{
+    background-color: #F5F3FF; border-color: #E9D5FF;
+}}
+QFrame[nestedCard="true"] {{
+    background-color: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+}}
+QLabel[sectionTitle="true"] {{ color: #1D4ED8; font-size: 12pt; font-weight: 700; }}
+QLabel[sectionTitle="true"][tone="violet"] {{ color: #6D28D9; }}
+QLabel[sectionTitle="true"][tone="cyan"] {{ color: #0E7490; }}
 /* 미니 그래프: 카드 안에서 얌전하게(점선 placeholder는 sparkline이 직접 그린다) */
 QWidget[sparkline="true"] {{
     background-color: #FFFFFF;
-    border: 1px solid #EEF2F7;
-    border-radius: 6px;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+}}
+QPushButton[logFilter="true"] {{ border-radius: 9px; padding: 3px 12px; }}
+QPushButton[logFilter="true"]:checked {{
+    color: #FFFFFF; background-color: {C_PRIMARY}; border-color: {C_PRIMARY};
 }}
 /* 대시보드 섹션 구분선 */
 QFrame[separator="true"] {{

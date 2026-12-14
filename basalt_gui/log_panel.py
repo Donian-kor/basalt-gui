@@ -33,6 +33,7 @@ class LogPanelMixin:
     def _build_log_panel(self) -> QWidget:
         """스플리터 아래쪽에 들어가는 로그 영역."""
         box = QGroupBox("로그")
+        box.setProperty("card", "true")
         box.setMinimumHeight(64)   # 너무 눌리면 필터 줄이 겹쳐 보인다
         col = QVBoxLayout(box)
         col.setContentsMargins(6, 4, 6, 4)

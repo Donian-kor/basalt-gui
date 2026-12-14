@@ -72,14 +72,16 @@ def _kv_row(grid: QGridLayout, row: int, caption: str,
     return value
 
 
-def _section_header(text: str, hint: str = "") -> tuple[QWidget, QLabel]:
+def _section_header(text: str, hint: str = "",
+                    tone: str = "slate") -> tuple[QWidget, QLabel]:
     """섹션 제목 + 옅은 설명 한 줄. 설명 라벨은 갱신용으로 돌려준다."""
     row = QWidget()
     lay = QHBoxLayout(row)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(8)
     title = QLabel(text)
-    title.setProperty("strong", "true")
+    title.setProperty("sectionTitle", "true")
+    title.setProperty("tone", tone)
     lay.addWidget(title)
     hint_label = QLabel(hint)
     hint_label.setProperty("hint", "true")
@@ -102,17 +104,43 @@ def _vseparator() -> QFrame:
     return line
 
 
-def make_metric_card(title: str, tooltip: str) -> tuple:
-    """상단 KPI 카드: 제목 + 큰 숫자만 표시한다(그래프 없음)."""
-    box = _card(title, tooltip)
+def make_metric_card(title: str, tooltip: str, tone: str = "indigo",
+                     caption: str = "") -> tuple:
+    """상단 KPI 카드: 색상 액센트 + 제목 + 큰 숫자 + 짧은 설명."""
+    box = QFrame()
+    box.setProperty("kpiCard", "true")
+    box.setProperty("tone", tone)
+    box.setToolTip(tooltip)
+    box.setAccessibleName(title)
+    box.setAccessibleDescription(tooltip)
     col = QVBoxLayout(box)
-    col.setContentsMargins(8, 6, 8, 8)
-    col.setSpacing(0)
+    col.setContentsMargins(12, 8, 12, 8)
+    col.setSpacing(2)
+
+    head = QHBoxLayout()
+    head.setSpacing(6)
+    marker = QLabel("●")
+    marker.setProperty("kpiMarker", "true")
+    marker.setProperty("tone", tone)
+    marker.setAccessibleName("")
+    head.addWidget(marker)
+    title_label = QLabel(title)
+    title_label.setProperty("kpiTitle", "true")
+    head.addWidget(title_label)
+    head.addStretch(1)
+    col.addLayout(head)
+
     value = QLabel("-")
     value.setProperty("metricValue", "true")
-    value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    value.setProperty("kpiValue", "true")
+    value.setAlignment(Qt.AlignmentFlag.AlignLeft
+                       | Qt.AlignmentFlag.AlignVCenter)
     value.setAccessibleName(title)
     col.addWidget(value)
+    if caption:
+        caption_label = QLabel(caption)
+        caption_label.setProperty("kpiCaption", "true")
+        col.addWidget(caption_label)
     return box, value
 
 
@@ -124,18 +152,20 @@ def make_dashboard_card() -> dict:
     """
     box = _card("시스템 상태")
     col = QVBoxLayout(box)
-    col.setContentsMargins(12, 4, 12, 6)
-    col.setSpacing(5)
+    col.setContentsMargins(12, 4, 12, 5)
+    col.setSpacing(4)
 
     # 1) 윗줄: 슬롯 | 호스트
     top = QHBoxLayout()
     top.setSpacing(14)
 
-    slot_widget = QWidget()
+    slot_widget = QFrame()
+    slot_widget.setProperty("sectionPanel", "true")
+    slot_widget.setProperty("tone", "blue")
     slot_col = QVBoxLayout(slot_widget)
-    slot_col.setContentsMargins(0, 0, 0, 0)
-    slot_col.setSpacing(4)
-    head, _ = _section_header("슬롯", "지금 처리 중인 작업")
+    slot_col.setContentsMargins(9, 6, 9, 7)
+    slot_col.setSpacing(5)
+    head, _ = _section_header("슬롯", "지금 처리 중인 작업", "blue")
     slot_col.addWidget(head)
     slot_layout = QVBoxLayout()
     slot_layout.setSpacing(6)
@@ -145,11 +175,13 @@ def make_dashboard_card() -> dict:
 
     top.addWidget(_vseparator())
 
-    host_widget = QWidget()
+    host_widget = QFrame()
+    host_widget.setProperty("sectionPanel", "true")
+    host_widget.setProperty("tone", "violet")
     host_col = QVBoxLayout(host_widget)
-    host_col.setContentsMargins(0, 0, 0, 0)
-    host_col.setSpacing(4)
-    head, host_hint = _section_header("호스트", "CPU · RAM · 디스크")
+    host_col.setContentsMargins(9, 6, 9, 7)
+    host_col.setSpacing(5)
+    head, host_hint = _section_header("호스트", "CPU · RAM · 디스크", "violet")
     host_col.addWidget(head)
     host_row = QHBoxLayout()
     host_row.setSpacing(12)
@@ -174,7 +206,7 @@ def make_dashboard_card() -> dict:
     col.addWidget(_separator())
 
     # 2) 아래줄: GPU(여러 장이면 아래로 쌓인다)
-    head, _ = _section_header("GPU", "연산 자원")
+    head, _ = _section_header("GPU", "연산 자원", "cyan")
     col.addWidget(head)
     gpu_layout = QVBoxLayout()
     gpu_layout.setSpacing(6)
@@ -188,9 +220,11 @@ def make_dashboard_card() -> dict:
 
 def make_gpu_section(name: str) -> dict:
     """GPU 한 장: 왼쪽에 제목·숫자, 오른쪽에 그래프 2개(같은 크기)."""
-    widget = QWidget()
+    widget = QFrame()
+    widget.setProperty("nestedCard", "true")
+    widget.setProperty("tone", "cyan")
     row = QHBoxLayout(widget)
-    row.setContentsMargins(0, 0, 0, 0)
+    row.setContentsMargins(9, 5, 9, 6)
     row.setSpacing(16)
 
     info = QVBoxLayout()
@@ -234,9 +268,11 @@ def make_gpu_section(name: str) -> dict:
 
 def make_slot_section() -> dict:
     """슬롯 한 개: 왼쪽에 숫자 3줄, 바로 옆에 생성 속도 그래프."""
-    widget = QWidget()
+    widget = QFrame()
+    widget.setProperty("nestedCard", "true")
+    widget.setProperty("tone", "blue")
     row = QHBoxLayout(widget)
-    row.setContentsMargins(0, 0, 0, 0)
+    row.setContentsMargins(9, 5, 9, 6)
     row.setSpacing(14)
 
     info = QVBoxLayout()

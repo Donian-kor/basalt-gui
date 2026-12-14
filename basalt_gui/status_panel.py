@@ -49,30 +49,30 @@ class StatusPanelMixin:
     def _build_status_tab(self) -> QWidget:
         """탭2 '서버 상태': 카드 대시보드(위) + 로그(아래, 스플리터)."""
         page = QWidget()
+        page.setObjectName("statusPage")
         col = QVBoxLayout(page)
-        col.setContentsMargins(10, 10, 10, 10)
+        col.setContentsMargins(12, 10, 12, 8)
         col.setSpacing(8)
 
-        # 1) 현재 모델과 연결 상태를 한 카드에 모은다(한 줄: 연결·모델·엔진 요약).
+        # 1) 라이브 연결 히어로: 상태 배지·모델·엔진 요약·주요 동작을 한 카드에 모은다.
         connection_box = QGroupBox("현재 연결")
+        connection_box.setProperty("hero", "true")
         connection_col = QVBoxLayout(connection_box)
-        connection_col.setContentsMargins(10, 4, 10, 6)
-        connection_col.setSpacing(2)
+        connection_col.setContentsMargins(14, 8, 14, 10)
+        connection_col.setSpacing(4)
         top = QHBoxLayout()
         top.setSpacing(10)
         self.conn_label = QLabel("연결: 대기 중")
-        self.conn_label.setProperty("hint", "true")
+        self.conn_label.setObjectName("connBadge")
+        self.conn_label.setProperty("state", "checking")
         top.addWidget(self.conn_label)
         self.model_label = QLabel("모델: -")
-        self.model_label.setProperty("strong", "true")
+        self.model_label.setProperty("heroModel", "true")
         top.addWidget(self.model_label)
-        # 엔진 요약은 모델/버전 바로 뒤에 이어 붙여 한 줄로 유지한다(중복 없음).
-        self.engine_info_label = QLabel("엔진 정보 대기 중…")
-        self.engine_info_label.setProperty("hint", "true")
-        top.addWidget(self.engine_info_label)
         top.addStretch(1)
         self.unload_btn = QPushButton("언로드")
         self.unload_btn.setProperty("flat", "true")
+        self.unload_btn.setProperty("heroButton", "true")
         self.unload_btn.setToolTip("로드된 모델을 내립니다(POST /v1/unload).\n"
                                    "다음 요청에서 자동으로 다시 로드합니다.")
         _set_button_icon(self.unload_btn, QStyle.StandardPixmap.SP_ArrowUp,
@@ -81,6 +81,7 @@ class StatusPanelMixin:
         top.addWidget(self.unload_btn)
         web_btn = QPushButton("Basalt 웹 UI 열기")
         web_btn.setProperty("flat", "true")
+        web_btn.setProperty("heroButton", "true")
         web_btn.setToolTip("기본 브라우저로 Basalt 웹 UI를 엽니다.")
         _set_button_icon(web_btn, QStyle.StandardPixmap.SP_ComputerIcon,
                          "Basalt 웹 UI 열기")
@@ -89,6 +90,7 @@ class StatusPanelMixin:
         self.api_key_edit = QLineEdit()
         self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.api_key_edit.setPlaceholderText("API 키")
+        self.api_key_edit.setProperty("heroInput", "true")
         self.api_key_edit.setMaximumWidth(170)
         self.api_key_edit.setToolTip("서버가 API 키를 요구할 때만 입력합니다.\n"
                                      "입력 후 Enter를 누르면 스트림을 다시 연결합니다.")
@@ -96,19 +98,27 @@ class StatusPanelMixin:
         self.api_key_edit.setVisible(False)
         top.addWidget(self.api_key_edit)
         connection_col.addLayout(top)
+        # 엔진 요약은 둘째 줄 전체 폭에 표시해 좁은 창에서도 밀려 사라지지 않는다.
+        self.engine_info_label = QLabel("엔진 정보 대기 중…")
+        self.engine_info_label.setProperty("heroHint", "true")
+        connection_col.addWidget(self.engine_info_label)
         col.addWidget(connection_box)
 
-        # 2) 상단 4 KPI 카드(큰 숫자만 표시).
+        # 2) 상단 4 KPI 카드: 톤을 달리해 어디를 봐야 하는지 바로 구분한다.
         metrics = QHBoxLayout()
-        metrics.setSpacing(8)
+        metrics.setSpacing(10)
         self._kpi: dict[str, QLabel] = {}
-        for key, title, tooltip in (
-            ("decode", "디코드 속도", "현재 생성 속도(tok/s)"),
-            ("prefill", "프리필 속도", "프롬프트를 읽는 평균 속도(tok/s)"),
-            ("vram", "익스퍼트 VRAM", "VRAM에 상주 중인 전문가 / 전체 전문가"),
-            ("ssd", "SSD 전문가", "SSD에 있는 전문가 수"),
+        for key, title, tooltip, tone, caption in (
+            ("decode", "디코드 속도", "현재 생성 속도(tok/s)",
+             "indigo", "실시간 토큰 생성"),
+            ("prefill", "프리필 속도", "프롬프트를 읽는 평균 속도(tok/s)",
+             "cyan", "프롬프트 처리량"),
+            ("vram", "익스퍼트 VRAM", "VRAM에 상주 중인 전문가 / 전체 전문가",
+             "violet", "메모리 상주 / 전체"),
+            ("ssd", "SSD 전문가", "SSD에 있는 전문가 수",
+             "amber", "디스크에 보관 중"),
         ):
-            box, value = make_metric_card(title, tooltip)
+            box, value = make_metric_card(title, tooltip, tone, caption)
             self._kpi[key] = value
             metrics.addWidget(box, 1)
         col.addLayout(metrics)
@@ -119,13 +129,16 @@ class StatusPanelMixin:
         splitter.setHandleWidth(6)
 
         dash = QWidget()
+        dash.setObjectName("dashboardViewport")
         dash_col = QVBoxLayout(dash)
         dash_col.setContentsMargins(0, 0, 0, 0)
         dash_col.setSpacing(6)
         scroll = QScrollArea()
+        scroll.setObjectName("statusScroll")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         inner = QWidget()
+        inner.setObjectName("dashboardContent")
         inner_col = QVBoxLayout(inner)
         inner_col.setSpacing(8)
         inner_col.setContentsMargins(2, 2, 2, 2)
@@ -147,6 +160,7 @@ class StatusPanelMixin:
 
         # 3c) 요청 기록 표(유지)
         req_group = QGroupBox("요청 기록 (최근 20건)")
+        req_group.setProperty("card", "true")
         req_gcol = QVBoxLayout(req_group)
         req_gcol.setContentsMargins(6, 6, 6, 6)
         self.req_table = QTableWidget(0, 8)
@@ -225,11 +239,21 @@ class StatusPanelMixin:
         return page
 
     # -- 연결/웹 UI 보조 -----------------------------------------------------
+    def _set_connection_status(self, text: str, state: str = "checking"):
+        """연결 문구와 배지 색을 함께 갱신한다(ok/checking/down)."""
+        self.conn_label.setText(text)
+        if self.conn_label.property("state") == state:
+            return
+        self.conn_label.setProperty("state", state)
+        style = self.conn_label.style()
+        style.unpolish(self.conn_label)
+        style.polish(self.conn_label)
+
     def _apply_api_key(self):
         """입력한 API 키로 스트림을 다시 연결한다."""
         key = self.api_key_edit.text().strip()
         host, port = self._status_host_port()
-        self.conn_label.setText("연결: 다시 연결 중…")
+        self._set_connection_status("연결: 다시 연결 중…")
         self.ctrl.stop_streams()
         self.ctrl.state_stream(host, port, key)
         self.ctrl.log_stream(host, port, key)
@@ -279,7 +303,7 @@ class StatusPanelMixin:
         host, port = self._status_host_port()
         key = self.api_key_edit.text().strip()
         if not self.ctrl.state_stream(host, port, key):
-            self.conn_label.setText("연결: 수신 중")
+            self._set_connection_status("연결: 수신 중", "ok")
         self.ctrl.log_stream(host, port, key)
 
     def _on_unload(self):
@@ -298,7 +322,7 @@ class StatusPanelMixin:
             self.statusBar().showMessage(
                 f"언로드 요청 완료(HTTP {code})" if code == 200
                 else f"언로드 응답: {payload.get('body') or payload}", 8000)
-        self.conn_label.setText("연결: 수신 중")
+        self._set_connection_status("연결: 수신 중", "ok")
 
     def _on_stream_status(self, status: str):
         text = str(status or "")
@@ -306,7 +330,10 @@ class StatusPanelMixin:
         if "API 키 필요" in text or text.startswith("인증 오류 401"):
             self.api_key_edit.setVisible(True)
             self.api_key_edit.setFocus()
-        self.conn_label.setText(f"연결: {text}")
+        is_down = any(word in text for word in ("오류", "끊", "실패", "중단"))
+        is_live = "수신" in text or "연결됨" in text
+        state = "down" if is_down else ("ok" if is_live else "checking")
+        self._set_connection_status(f"연결: {text}", state)
 
     def _save_splitter_state(self):
         if getattr(self, "_splitter", None) is not None:
@@ -371,7 +398,7 @@ class StatusPanelMixin:
         if not isinstance(data, dict):
             return
         self._last_state = data
-        self.conn_label.setText("연결: 수신 중")
+        self._set_connection_status("연결: 수신 중", "ok")
         visible = self.tabs is not None and self.tabs.currentIndex() == 1
         self._render_state(data, force=visible)
         self._render_log_ticker_latest()
