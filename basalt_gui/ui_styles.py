@@ -6,7 +6,7 @@ C_PRIMARY = "#2563EB"
 STYLESHEET = f"""
 QWidget {{
     font-family: "Segoe UI", "Malgun Gothic", sans-serif;
-    font-size: 10pt;
+    font-size: 11pt;
     color: #1E293B;
 }}
 QMainWindow, QDialog {{ background-color: #F1F5F9; }}
@@ -78,10 +78,13 @@ QGroupBox[metric="true"] {{ margin-top: 10px; padding-top: 6px; }}
 QGroupBox[metric="true"]::title {{ color: #64748B; font-weight: 600; }}
 QLabel[metricValue="true"] {{
     color: #0F172A;
-    font-size: 17pt;
+    font-size: 20pt;
     font-weight: 700;
     padding: 4px 2px 8px 2px;
 }}
+/* 카드의 '항목: 값' 한 줄 — 값이 바로 옆에 붙고 크게 읽힌다 */
+QLabel[cardLabel="true"] {{ color: #475569; font-size: 11pt; }}
+QLabel[cardValue="true"] {{ color: #0F172A; font-size: 12pt; font-weight: 700; }}
 QPushButton {{
     background-color: {C_PRIMARY};
     color: white;
