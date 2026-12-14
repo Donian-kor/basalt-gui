@@ -149,8 +149,8 @@ class Sparkline(QWidget):
         font.setBold(True)
         painter.setFont(font)
         band = QRectF(rect.left() + 2, rect.top() + 1,
-                      max(0.0, rect.width() - 4), 15)
-        painter.fillRect(band, QColor(255, 255, 255, 220))
+                      max(0.0, rect.width() - 4), 16)
+        painter.fillRect(band, QColor(255, 255, 255, 225))
         painter.setPen(QColor("#334155"))
-        painter.drawText(band, Qt.AlignmentFlag.AlignLeft
+        painter.drawText(band, Qt.AlignmentFlag.AlignHCenter
                          | Qt.AlignmentFlag.AlignVCenter, self._label)

@@ -34,8 +34,8 @@ from .formatters import _fmt_gib, _fmt_int, _fmt_num, _fmt_pct
 from .sparkline import Sparkline
 from .status_cards import (
     COLOR_DECODE, COLOR_PREFILL, COLOR_SSD, COLOR_VRAM,
-    make_gpu_card, make_host_card, make_metric_graph_card,
-    make_slot_card,
+    make_dashboard_card, make_gpu_section, make_metric_graph_card,
+    make_slot_section,
 )
 from .ui_widgets import _set_button_icon
 from .window_state import (
@@ -137,37 +137,20 @@ class StatusPanelMixin:
         inner_col.setSpacing(8)
         inner_col.setContentsMargins(2, 2, 2, 2)
 
-        # 3a) GPU / 호스트 / 슬롯을 가로 한 줄에 나란히 둔다.
-        #     GPU·슬롯이 여러 개면 각 칸 안에서 세로로 쌓인다.
-        cards_row = QHBoxLayout()
-        cards_row.setSpacing(8)
-
+        # 3a) 슬롯·호스트·GPU를 하나의 카드에 섹션으로 통합(순서: 슬롯 → 호스트 → GPU).
+        self._dash = make_dashboard_card()
+        self._host_card = self._dash["host"]
+        self._slot_layout = self._dash["slot"]
+        self._gpu_layout = self._dash["gpu"]
+        self._slot_cards: dict[int, dict] = {}
         self._gpu_cards: dict[int, dict] = {}
-        self._gpu_container = QWidget()
-        self._gpu_container.setMinimumWidth(260)
-        gpu_col = QVBoxLayout(self._gpu_container)
-        gpu_col.setContentsMargins(0, 0, 0, 0)
-        gpu_col.setSpacing(8)
-        self._gpu_placeholder = QLabel("GPU 정보 대기 중…")
-        self._gpu_placeholder.setProperty("hint", "true")
-        gpu_col.addWidget(self._gpu_placeholder)
-        cards_row.addWidget(self._gpu_container, 2)
-
-        self._host_card = make_host_card()
-        self._host_card["box"].setMinimumWidth(230)
-        cards_row.addWidget(self._host_card["box"], 1)
-
-        self._slot_container = QWidget()
-        self._slot_container.setMinimumWidth(260)
-        slot_col = QVBoxLayout(self._slot_container)
-        slot_col.setContentsMargins(0, 0, 0, 0)
-        slot_col.setSpacing(8)
         self._slot_placeholder = QLabel("슬롯 정보 대기 중…")
         self._slot_placeholder.setProperty("hint", "true")
-        slot_col.addWidget(self._slot_placeholder)
-        self._slot_cards: dict[int, dict] = {}
-        cards_row.addWidget(self._slot_container, 1)
-        inner_col.addLayout(cards_row)
+        self._slot_layout.addWidget(self._slot_placeholder)
+        self._gpu_placeholder = QLabel("GPU 정보 대기 중…")
+        self._gpu_placeholder.setProperty("hint", "true")
+        self._gpu_layout.addWidget(self._gpu_placeholder)
+        inner_col.addWidget(self._dash["box"])
 
         # 3c) 요청 기록 표(유지)
         req_group = QGroupBox("요청 기록 (최근 20건)")
@@ -465,9 +448,8 @@ class StatusPanelMixin:
             self._gpu_cards = {}
             for key in keys:
                 title = f"GPU {key} · {names.get(key) or '-'}"
-                self._gpu_cards[key] = make_gpu_card(title)
-                self._gpu_container.layout().addWidget(
-                    self._gpu_cards[key]["box"])
+                self._gpu_cards[key] = make_gpu_section(title)
+                self._gpu_layout.addWidget(self._gpu_cards[key]["box"])
         self._gpu_placeholder.setVisible(not self._gpu_cards)
 
     def _render_hardware(self, hw: dict, hw_static: dict):
@@ -544,12 +526,11 @@ class StatusPanelMixin:
                 card["box"].setParent(None)
                 card["box"].deleteLater()
             self._slot_cards = {}
-        container = self._slot_container.layout()
         for key in keys:
             if key not in self._slot_cards:
-                card = make_slot_card()
+                card = make_slot_section()
                 self._slot_cards[key] = card
-                container.addWidget(card["box"])
+                self._slot_layout.addWidget(card["box"])
         self._slot_placeholder.setVisible(not self._slot_cards)
         for s in rows:
             card = self._slot_cards.get(s.get("id"))
