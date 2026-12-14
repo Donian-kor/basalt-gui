@@ -95,19 +95,18 @@ class StatusPanelMixin:
         metrics = QHBoxLayout()
         metrics.setSpacing(8)
         self._kpi: dict[str, tuple[QLabel, Sparkline]] = {}
-        for key, title, tooltip, graph_tip, fixed_max, color, label in (
+        for key, title, tooltip, graph_tip, color in (
             ("decode", "디코드 속도", "현재 생성 속도(tok/s)",
-             "최근 디코드 속도(tok/s) 추세", None, COLOR_DECODE, "디코드"),
+             "최근 디코드 속도(tok/s) 추세", COLOR_DECODE),
             ("prefill", "프리필 속도", "프롬프트를 읽는 평균 속도(tok/s)",
-             "최근 프리필 속도(tok/s) 추세", None, COLOR_PREFILL, "프리필"),
+             "최근 프리필 속도(tok/s) 추세", COLOR_PREFILL),
             ("vram", "익스퍼트 VRAM", "VRAM에 상주 중인 전문가 / 전체 전문가",
-             "VRAM 상주 전문가 수 추세", None, COLOR_VRAM, "VRAM"),
+             "VRAM 상주 전문가 수 추세", COLOR_VRAM),
             ("ssd", "SSD 전문가", "SSD에 있는 전문가 수",
-             "SSD 전문가 수 추세", None, COLOR_SSD, "SSD"),
+             "SSD 전문가 수 추세", COLOR_SSD),
         ):
             box, value, graph = make_metric_graph_card(
-                title, tooltip, graph_tip, fixed_max=fixed_max, color=color,
-                label=label)
+                title, tooltip, graph_tip, color=color)
             self._kpi[key] = (value, graph)
             metrics.addWidget(box, 1)
         col.addLayout(metrics)
@@ -478,12 +477,9 @@ class StatusPanelMixin:
                     mem_pct = float(mem_used or 0) / float(mem_total) * 100
             except (TypeError, ZeroDivisionError, ValueError):
                 mem_pct = None
-            card["util"].setText(f"{_fmt_int(gpu.get('util'))}%")
             card["temp"].setText(f"{_fmt_int(gpu.get('temp'))}°C")
             card["power"].setText(f"{_fmt_num(gpu.get('power'))}/"
                                  f"{_fmt_num(gpu.get('power_limit'))} W")
-            card["mem"].setText(f"{_fmt_gib(mem_used)}/{_fmt_gib(mem_total)} GiB"
-                                + (f" ({mem_pct:.0f}%)" if mem_pct is not None else ""))
             card["bw"].setText(f"↓{_fmt_num(gpu.get('pcie_rx_mb'))} "
                                f"↑{_fmt_num(gpu.get('pcie_tx_mb'))} MB/s")
             parts = gpu.get("vram_parts") or {}
@@ -495,8 +491,13 @@ class StatusPanelMixin:
                          f" / KV {_fmt_gib(parts.get('kv'))}"
                          f" / 기타 {_fmt_gib(parts.get('other'))} GiB")
             card["note"].setText(note)
+            # 값은 그래프 안 라벨에 그대로 적는다(밖에 중복 라벨을 두지 않는다).
+            card["util_graph"].set_label(f"점유 {_fmt_int(gpu.get('util'))}%")
             card["util_graph"].push(gpu.get("util")
                                    if isinstance(gpu.get("util"), (int, float)) else None)
+            card["mem_graph"].set_label(
+                f"VRAM {_fmt_gib(mem_used)}/{_fmt_gib(mem_total)}G"
+                + (f" · {mem_pct:.0f}%" if mem_pct is not None else ""))
             card["mem_graph"].push(mem_pct)
 
         host = self._host_card
@@ -507,23 +508,20 @@ class StatusPanelMixin:
                 ram_pct = float(ram_used or 0) / float(ram_total) * 100
         except (TypeError, ZeroDivisionError, ValueError):
             ram_pct = None
-        host["cpu"].setText(f"{_fmt_int(hw.get('cpu'))}%")
-        host["ram"].setText(f"{_fmt_gib(ram_used)}/{_fmt_gib(ram_total)} GiB"
-                            + (f" ({ram_pct:.0f}%)" if ram_pct is not None else ""))
         host["disk"].setText(f"{_fmt_num(hw.get('disk_read_mb'))} MB/s")
+        host["cpu_graph"].set_label(f"CPU {_fmt_int(hw.get('cpu'))}%")
         host["cpu_graph"].push(hw.get("cpu")
                                if isinstance(hw.get("cpu"), (int, float)) else None)
+        host["ram_graph"].set_label(
+            f"RAM {_fmt_gib(ram_used)}/{_fmt_gib(ram_total)}G"
+            + (f" · {ram_pct:.0f}%" if ram_pct is not None else ""))
         host["ram_graph"].push(ram_pct)
-        names = ", ".join(
-            str(g.get("name") or "-")
-            for g in (hw_static or {}).get("gpus") or [] if isinstance(g, dict)
-        ) or "-"
+        # 실제로 읽히는 정보만: 드라이버/CUDA/스레드 수.
         host["header"].setText(
-            f"GPU: {names} · 드라이버 {(hw_static or {}).get('driver') or '-'} · "
+            f"드라이버 {(hw_static or {}).get('driver') or '-'} · "
             f"CUDA {(hw_static or {}).get('cuda') or '-'} · "
-            f"CPU {(hw_static or {}).get('cpu_name') or '-'} "
-            f"({_fmt_int((hw_static or {}).get('cores'))}코어/"
-            f"{_fmt_int((hw_static or {}).get('threads'))}스레드)")
+            f"{_fmt_int((hw_static or {}).get('cores'))}코어/"
+            f"{_fmt_int((hw_static or {}).get('threads'))}스레드")
 
     def _render_slots(self, slots: list, engine: dict, live: dict):
         """슬롯별 카드(상태/컨텍스트/속도/채택/히트 + 속도 그래프)."""
@@ -570,12 +568,10 @@ class StatusPanelMixin:
                 pass
             card["header"].setText(
                 f"슬롯 {_fmt_int(s.get('id'))} · "
-                f"{self._SLOT_STATE_KO.get(state, state)}"
-                + (" · 생성 중" if s.get("is_processing") else ""))
-            card["state"].setText(self._SLOT_STATE_KO.get(state, state))
+                f"{self._SLOT_STATE_KO.get(state, state)}")
             card["ctx"].setText(f"{_fmt_int(used)} / {_fmt_int(n_ctx)}{pct}")
-            card["speed"].setText(_fmt_num(s.get("tok_s")))
             card["draft"].setText(f"{_fmt_int(accepted)}/{_fmt_int(offered)}{draft_pct}")
             card["hit"].setText(_fmt_pct((s.get("hit") or {}).get("vram")))
+            card["graph"].set_label(f"tok/s {_fmt_num(s.get('tok_s'))}")
             card["graph"].push(s.get("tok_s")
                                if isinstance(s.get("tok_s"), (int, float)) else None)

@@ -1,8 +1,7 @@
 """Basalt 설정 도우미 - 서버 상태 대시보드용 카드 빌더.
 
-지표·GPU·슬롯을 '카드 + 미니 그래프' 형태로 만든다. 위젯 조립만 담당하며
-데이터 채우기는 status_panel의 렌더 함수가 한다.
-항목 이름과 값은 한 줄에 붙여 둬서(라벨: 값) 어떤 수치가 어디에 속하는지 바로 보인다.
+values are drawn inside the graphs (그래프가 자기 역할·현재값을 직접 표시한다).
+따라서 카드 밖에는 중복 라벨을 두지 않는다.
 """
 
 from __future__ import annotations
@@ -39,37 +38,32 @@ def _card(title: str, tooltip: str = "") -> QGroupBox:
     return box
 
 
-def _stat_row(caption: str, tooltip: str = "") -> tuple[QWidget, QLabel]:
-    """'항목  값' 한 줄. 값이 항목 바로 옆에 붙어 어떤 수치인지 바로 읽힌다."""
+def _stat_row(caption: str) -> tuple[QWidget, QLabel]:
+    """'항목 값' 한 줄(그래프가 없는 숫자 전용 항목에만 쓴다)."""
     row = QWidget()
     lay = QHBoxLayout(row)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(6)
     name = QLabel(caption)
     name.setProperty("cardLabel", "true")
-    if tooltip:
-        name.setToolTip(tooltip)
     name.setMinimumWidth(64)
     value = QLabel("-")
     value.setProperty("cardValue", "true")
-    value.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
     lay.addWidget(name)
     lay.addWidget(value)
     lay.addStretch(1)
     return row, value
 
 
-def _graph(capacity: int, tip: str, color: str,
-           fixed_max: float | None = None, label: str = "") -> Sparkline:
-    g = Sparkline(capacity=capacity, fixed_max=fixed_max, color=color, label=label)
+def _graph(tip: str, color: str, fixed_max: float | None = None) -> Sparkline:
+    g = Sparkline(capacity=_GRAPH_CAPACITY, fixed_max=fixed_max, color=color)
     g.setToolTip(tip)
     return g
 
 
 def make_metric_graph_card(title: str, tooltip: str, graph_tooltip: str,
-                           fixed_max: float | None = None,
-                           color: str = COLOR_DECODE, label: str = "") -> tuple:
-    """상단 KPI 카드: 현재값 + 추세 그래프. (카드, 값 라벨, 그래프)."""
+                           color: str = COLOR_DECODE) -> tuple:
+    """상단 KPI 카드: 제목 + 큰 값 + 그래프(라벨은 제목이 겸한다)."""
     box = _card(title, tooltip)
     col = QVBoxLayout(box)
     col.setContentsMargins(10, 6, 10, 8)
@@ -79,31 +73,24 @@ def make_metric_graph_card(title: str, tooltip: str, graph_tooltip: str,
     value.setAlignment(Qt.AlignmentFlag.AlignCenter)
     value.setAccessibleName(title)
     col.addWidget(value)
-    graph = _graph(_GRAPH_CAPACITY, graph_tooltip, color, fixed_max, label)
+    graph = _graph(graph_tooltip, color)
     col.addWidget(graph)
     return box, value, graph
 
 
 def make_gpu_card(name: str) -> dict:
-    """GPU 한 장 카드: 왼쪽은 숫자 4개, 오른쪽은 그래프 2개(세로 배열)."""
+    """GPU 카드: 제목은 카드에 한 번만, 점유/VRAM 값은 그래프 안에 표시."""
     box = _card(name)
     outer = QVBoxLayout(box)
     outer.setContentsMargins(8, 6, 8, 8)
     outer.setSpacing(3)
-
     body = QHBoxLayout()
     body.setSpacing(8)
 
     left = QVBoxLayout()
     left.setSpacing(3)
-    header = QLabel(name)
-    header.setProperty("strong", "true")
-    header.setWordWrap(True)
-    left.addWidget(header)
-
     cells = {}
-    for key, caption in (("util", "점유"), ("temp", "온도"),
-                         ("power", "전력"), ("mem", "메모리")):
+    for key, caption in (("temp", "온도"), ("power", "전력")):
         row, value = _stat_row(caption)
         cells[key] = value
         left.addWidget(row)
@@ -118,10 +105,8 @@ def make_gpu_card(name: str) -> dict:
 
     right = QVBoxLayout()
     right.setSpacing(6)
-    cells["util_graph"] = _graph(_GRAPH_CAPACITY, "GPU 점유율 추세(%)",
-                                 COLOR_GPU_UTIL, 100.0, "점유 %")
-    cells["mem_graph"] = _graph(_GRAPH_CAPACITY, "VRAM 점유 추세(%)",
-                                COLOR_GPU_MEM, 100.0, "VRAM %")
+    cells["util_graph"] = _graph("GPU 점유율 추세(%)", COLOR_GPU_UTIL, 100.0)
+    cells["mem_graph"] = _graph("VRAM 점유 추세(%)", COLOR_GPU_MEM, 100.0)
     for g in (cells["util_graph"], cells["mem_graph"]):
         g.setMinimumWidth(90)
         right.addWidget(g)
@@ -129,46 +114,41 @@ def make_gpu_card(name: str) -> dict:
 
     outer.addLayout(body)
     cells["box"] = box
-    cells["header"] = header
     return cells
 
 
 def make_host_card() -> dict:
-    """호스트 카드: CPU/RAM/디스크 숫자 + CPU·RAM 그래프."""
+    """호스트 카드: CPU/RAM 값은 그래프 안에, 나머지만 숫자 행으로."""
     box = _card("호스트 (CPU · RAM · 디스크)")
     col = QVBoxLayout(box)
     col.setContentsMargins(8, 6, 8, 8)
     col.setSpacing(3)
 
-    header = QLabel("호스트 정보 대기 중…")
-    header.setProperty("strong", "true")
+    header = QLabel("드라이버 - · CUDA -")
+    header.setProperty("hint", "true")
     header.setWordWrap(True)
     col.addWidget(header)
 
-    cells = {}
-    for key, caption in (("cpu", "CPU"), ("ram", "RAM"),
-                         ("disk", "디스크 읽기")):
-        row, value = _stat_row(caption)
-        cells[key] = value
-        col.addWidget(row)
+    disk_row, cells_disk = _stat_row("디스크 읽기")
+    col.addWidget(disk_row)
 
     graphs = QHBoxLayout()
     graphs.setSpacing(6)
-    cells["cpu_graph"] = _graph(_GRAPH_CAPACITY, "CPU 점유율 추세(%)",
-                                COLOR_GPU_UTIL, 100.0, "CPU %")
-    cells["ram_graph"] = _graph(_GRAPH_CAPACITY, "RAM 사용량 추세",
-                                COLOR_VRAM, None, "RAM")
+    cells = {
+        "header": header,
+        "disk": cells_disk,
+        "cpu_graph": _graph("CPU 점유율 추세(%)", COLOR_GPU_UTIL, 100.0),
+        "ram_graph": _graph("RAM 사용량 추세", COLOR_VRAM),
+        "box": box,
+    }
     graphs.addWidget(cells["cpu_graph"])
     graphs.addWidget(cells["ram_graph"])
     col.addLayout(graphs)
-
-    cells["box"] = box
-    cells["header"] = header
     return cells
 
 
 def make_slot_card() -> dict:
-    """슬롯 한 개 카드: 항목:값 나란히 + 속도 그래프."""
+    """슬롯 카드: 상태는 제목에, tok/s는 그래프 안에. 나머지만 숫자 행."""
     box = _card("슬롯")
     grid = QGridLayout(box)
     grid.setContentsMargins(8, 6, 8, 8)
@@ -179,17 +159,14 @@ def make_slot_card() -> dict:
     grid.addWidget(header, 0, 0, 1, 2)
 
     cells = {}
-    for row_idx, (key, caption) in enumerate((
-            ("state", "상태"), ("ctx", "컨텍스트"),
-            ("speed", "tok/s"), ("draft", "채택"), ("hit", "VRAM 적중")), 1):
+    for i, (key, caption) in enumerate((
+            ("ctx", "컨텍스트"), ("draft", "채택"), ("hit", "VRAM 적중")), 1):
         line, value = _stat_row(caption)
         cells[key] = value
-        grid.addWidget(line, row_idx, 0)
+        grid.addWidget(line, i, 0)
 
-    cells["graph"] = _graph(_GRAPH_CAPACITY, "슬롯 생성 속도(tok/s) 추세",
-                            COLOR_SLOT_SPEED, None, "tok/s")
-    grid.addWidget(cells["graph"], 1, 1, 5, 1)
-
+    cells["graph"] = _graph("슬롯 생성 속도(tok/s) 추세", COLOR_SLOT_SPEED)
+    grid.addWidget(cells["graph"], 1, 1, 3, 1)
     cells["box"] = box
     cells["header"] = header
     return cells
