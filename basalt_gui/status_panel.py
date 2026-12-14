@@ -128,27 +128,32 @@ class StatusPanelMixin:
         inner_col.setSpacing(8)
         inner_col.setContentsMargins(2, 2, 2, 2)
 
-        # 3a) GPU 카드(장 수만큼 동적) + 호스트 카드
-        hw_row = QHBoxLayout()
-        hw_row.setSpacing(8)
+        # 3a) GPU / 호스트 / 슬롯을 가로 한 줄에 나란히 둔다.
+        #     GPU·슬롯이 여러 개면 각 칸 안에서 세로로 쌓인다.
+        self._slot_summary = QLabel("엔진 정보 대기 중…")
+        self._slot_summary.setProperty("strong", "true")
+        inner_col.addWidget(self._slot_summary)
+
+        cards_row = QHBoxLayout()
+        cards_row.setSpacing(8)
+
         self._gpu_cards: dict[int, dict] = {}
         self._gpu_container = QWidget()
+        self._gpu_container.setMinimumWidth(260)
         gpu_col = QVBoxLayout(self._gpu_container)
         gpu_col.setContentsMargins(0, 0, 0, 0)
         gpu_col.setSpacing(8)
         self._gpu_placeholder = QLabel("GPU 정보 대기 중…")
         self._gpu_placeholder.setProperty("hint", "true")
         gpu_col.addWidget(self._gpu_placeholder)
-        hw_row.addWidget(self._gpu_container, 2)
-        self._host_card = make_host_card()
-        hw_row.addWidget(self._host_card["box"], 1)
-        inner_col.addLayout(hw_row)
+        cards_row.addWidget(self._gpu_container, 2)
 
-        # 3b) 슬롯 카드(슬롯 수만큼 동적)
-        self._slot_summary = QLabel("엔진 정보 대기 중…")
-        self._slot_summary.setProperty("strong", "true")
-        inner_col.addWidget(self._slot_summary)
+        self._host_card = make_host_card()
+        self._host_card["box"].setMinimumWidth(230)
+        cards_row.addWidget(self._host_card["box"], 1)
+
         self._slot_container = QWidget()
+        self._slot_container.setMinimumWidth(260)
         slot_col = QVBoxLayout(self._slot_container)
         slot_col.setContentsMargins(0, 0, 0, 0)
         slot_col.setSpacing(8)
@@ -156,7 +161,8 @@ class StatusPanelMixin:
         self._slot_placeholder.setProperty("hint", "true")
         slot_col.addWidget(self._slot_placeholder)
         self._slot_cards: dict[int, dict] = {}
-        inner_col.addWidget(self._slot_container, 1)
+        cards_row.addWidget(self._slot_container, 1)
+        inner_col.addLayout(cards_row)
 
         # 3c) 요청 기록 표(유지)
         req_group = QGroupBox("요청 기록 (최근 20건)")
