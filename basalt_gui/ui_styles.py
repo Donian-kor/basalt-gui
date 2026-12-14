@@ -168,6 +168,31 @@ QHeaderView::section {{
 }}
 QTableWidget::item {{ padding: 4px; }}
 QScrollArea {{ border: none; background: transparent; }}
+/* 대시보드 카드: 흰 바탕 + 옅은 테두리 + 8px 여백으로 정돈된 느낌 */
+QGroupBox[card="true"] {{
+    border: 1px solid #E2E8F0;
+    border-radius: 9px;
+    background-color: #FFFFFF;
+}}
+QGroupBox[card="true"]::title {{
+    color: #334155;
+    background-color: #F8FAFC;
+}}
+/* 미니 그래프: 카드 안에서 얌전하게(점선 placeholder는 sparkline이 직접 그린다) */
+QWidget[sparkline="true"] {{
+    background-color: #FFFFFF;
+    border: 1px solid #EEF2F7;
+    border-radius: 6px;
+}}
+/* 상태/로그 스플리터 손잡이: 얇은 구분선, 잡으면 눈에 띄게 */
+QSplitter::handle:vertical {{
+    background: #E2E8F0;
+    border-radius: 2px;
+    margin: 2px 0;
+}}
+QSplitter::handle:vertical:hover {{
+    background: #94A3B8;
+}}
 QScrollBar:vertical {{ width: 11px; background: #F1F5F9; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: #94A3B8; border-radius: 4px; min-height: 28px; }}
 QScrollBar::handle:vertical:hover {{ background: #64748B; }}

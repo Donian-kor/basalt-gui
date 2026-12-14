@@ -80,6 +80,32 @@ _TABLE_DEFAULT_WIDTHS = {
 }
 
 
+# --- 상태/로그 스플리터 높이 기억 --------------------------------------------
+_SPLITTER_KEY = "status_log_splitter"   # window.json 안의 키
+
+
+def _load_splitter_sizes() -> list[int] | None:
+    """저장된 스플리터 높이(위/아래 픽셀)를 돌려준다. 없거나 망가졌으면 None."""
+    try:
+        sizes = _read_window_json().get(_SPLITTER_KEY)
+        if (isinstance(sizes, list) and len(sizes) == 2
+                and all(type(s) is int and s > 0 for s in sizes)):
+            return sizes
+    except Exception:  # noqa: BLE001 - 기억 실패가 앱 시작을 막지 않는다
+        pass
+    return None
+
+
+def _save_splitter_sizes(sizes: list[int]):
+    """스플리터 높이를 저장한다(다른 키 보존)."""
+    try:
+        data = _read_window_json()
+        data[_SPLITTER_KEY] = [int(s) for s in sizes]
+        _write_window_json(data)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _load_table_widths() -> dict:
     """저장된 표 열 너비를 검증해 돌려준다. 없거나 망가진 항목은 제외한다."""
     try:

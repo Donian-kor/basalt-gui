@@ -44,6 +44,7 @@ from .controller import Controller
 from .status_panel import StatusPanelMixin
 from .pricing_dialog import PricingMixin
 from .bench_panel import BenchPanelMixin
+from .log_panel import LogPanelMixin
 from .ui_widgets import _set_button_icon
 from .ui_styles import STYLESHEET
 from .window_state import (
@@ -58,7 +59,7 @@ POLL_MAX_TICKS = 45                  # 2초 × 45 = 90초
 # MACHINE_OPTIMAL 벤치마크를 측정한 기준 PC 사양(추천 문구에 표시한다).
 REFERENCE_SPEC_TEXT = "Ryzen 5 9600X · RTX 5060 8GB · RAM 32GB"
 
-class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, QMainWindow):
+class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin, QMainWindow):
     def __init__(self, controller: Controller, path: str):
         super().__init__()
         self.ctrl = controller
@@ -108,7 +109,6 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, QMainWindow):
         self._log_file_started: bool = False
         # 탭 위젯은 _build()에서 만든다. 시그널이 조립 중에 올 수도 있으니 미리 잡아 둔다.
         self.tabs: QTabWidget | None = None
-        self.inner_tabs: QTabWidget | None = None
 
         self.setWindowTitle("Basalt 설정 도우미")
         self.setMinimumSize(880, 560)

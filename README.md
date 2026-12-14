@@ -28,7 +28,10 @@ basalt_gui/        앱 패키지
   config_io.py       설정 모델: 로드/저장(원자적)/백업/검증/헬스체크 (Qt 무의존)
   controller.py      컨트롤러: QThread 워커, SSE 스트림, 서버 시작/끄기, 벤치마크 실행
   view.py            메인 창과 앱 진입점
-  status_panel.py    서버 상태 탭·스트림 렌더링·로그 패널 (믹스인)
+  status_panel.py    서버 상태 대시보드 탭: 지표/GPU/슬롯 카드 + 그래프 (믹스인)
+  status_cards.py    대시보드 카드 빌더(지표·GPU·슬롯 카드)
+  sparkline.py       미니 선그래프(스파크라인) 위젯과 시계열 버퍼
+  log_panel.py       로그 패널: 필터·파일 기록·티커 (믹스인, 상태 탭 하단)
   pricing_dialog.py  가격/누계 대화상자 (믹스인)
   bench_panel.py     벤치마크 탭 UI (믹스인)
   bench.py           벤치마크 로직: 명령 구성/출력 파싱/이력 보관 (Qt 무의존)

@@ -1,0 +1,127 @@
+"""Basalt 설정 도우미 - 미니 선그래프(스파크라인).
+
+서버 상태 대시보드에서 사용량 추세를 보여주는 작은 그래프.
+- Series: 순수 파이썬 고정 길이 시계열 버퍼(테스트 가능).
+- Sparkline: QPainter로 선+면+마지막 점을 그리는 위젯(추가 패키지 불필요).
+"""
+
+from __future__ import annotations
+
+from collections import deque
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtWidgets import QWidget
+
+
+class Series:
+    """고정 길수 시계열 버퍼(최신값이 오른쪽)."""
+
+    def __init__(self, capacity: int = 60):
+        self.capacity = max(2, int(capacity))
+        self._values: deque = deque(maxlen=self.capacity)
+
+    def push(self, value) -> None:
+        """숫자만 넣는다(값이 없으면 무시해 빈 틈을 만들지 않는다)."""
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return
+        self._values.append(float(value))
+
+    def values(self) -> list[float]:
+        return list(self._values)
+
+    def last(self) -> float | None:
+        return self._values[-1] if self._values else None
+
+    def clear(self) -> None:
+        self._values.clear()
+
+    def __len__(self) -> int:
+        return len(self._values)
+
+
+def _scale(values: list[float], fixed_max: float | None) -> tuple[float, float]:
+    """값 목록의 (최소, 최대) 눈금. 고정 상한이 있으면 0부터 그린다."""
+    if fixed_max is not None:
+        top = float(fixed_max)
+        return 0.0, top if top > 0 else 1.0
+    if not values:
+        return 0.0, 1.0
+    lo, hi = min(values), max(values)
+    if hi - lo < 1e-9:
+        # 잡음만 있는 편평한 구간은 0~1로 눌러 과장하지 않는다.
+        return max(0.0, lo - 0.5), lo + 0.5
+    return lo, hi
+
+
+class Sparkline(QWidget):
+    """최근 값을 선으로 이어 그리는 작은 그래프."""
+
+    def __init__(self, capacity: int = 60, fixed_max: float | None = None,
+                 color: str = "#2563eb", parent=None):
+        super().__init__(parent)
+        self.series = Series(capacity)
+        self._fixed_max = fixed_max
+        self._color = QColor(color)
+        self.setMinimumHeight(34)
+        self.setMinimumWidth(60)
+        self.setProperty("sparkline", "true")
+        # QSS 배경/테두리를 받으려면 직접 그리는 위젯에도 이 속성이 필요하다.
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setToolTip("최근 값의 변화 추세(오른쪽이 최신)")
+
+    @property
+    def color(self) -> QColor:
+        return self._color
+
+    @color.setter
+    def color(self, value: str | QColor):
+        self._color = QColor(value)
+        self.update()
+
+    def push(self, value) -> None:
+        self.series.push(value)
+        self.update()
+
+    def clear(self) -> None:
+        self.series.clear()
+        self.update()
+
+    def paintEvent(self, event):
+        values = self.series.values()
+        rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if len(values) < 2 or rect.width() <= 0 or rect.height() <= 0:
+            # 데이터가 충분하지 않으면 안내 점선만 얇게 남긴다.
+            pen = QPen(QColor("#c9d1dc"), 1, Qt.PenStyle.DashLine)
+            painter.setPen(pen)
+            mid = rect.center().y()
+            painter.drawLine(QPointF(rect.left(), mid), QPointF(rect.right(), mid))
+            painter.end()
+            return
+        lo, hi = _scale(values, self._fixed_max)
+        step = rect.width() / (len(values) - 1)
+        points = [
+            QPointF(rect.left() + i * step,
+                    rect.bottom() - (v - lo) / (hi - lo) * rect.height())
+            for i, v in enumerate(values)
+        ]
+        # 면적(선 아래를 옅게 칠한다)
+        fill = QPolygonF([QPointF(points[0].x(), rect.bottom())] + points
+                         + [QPointF(points[-1].x(), rect.bottom())])
+        area_color = QColor(self._color)
+        area_color.setAlpha(40)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(area_color)
+        painter.drawPolygon(fill)
+        # 선
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        pen = QPen(self._color, 1.5)
+        painter.setPen(pen)
+        painter.drawPolyline(QPolygonF(points))
+        # 마지막 값 점
+        last = points[-1]
+        painter.setBrush(self._color)
+        painter.drawEllipse(QRectF(last.x() - 2.2, last.y() - 2.2, 4.4, 4.4))
+        painter.end()
