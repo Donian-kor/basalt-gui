@@ -57,8 +57,10 @@ class StatusPanelMixin:
 
         # 1) 현재 모델과 연결 상태를 한 카드에 모은다.
         connection_box = QGroupBox("현재 연결")
-        top = QHBoxLayout(connection_box)
-        top.setContentsMargins(10, 6, 10, 10)
+        connection_col = QVBoxLayout(connection_box)
+        connection_col.setContentsMargins(10, 6, 10, 10)
+        connection_col.setSpacing(4)
+        top = QHBoxLayout()
         top.setSpacing(8)
         self.conn_label = QLabel("연결: 대기 중")
         self.conn_label.setProperty("hint", "true")
@@ -90,6 +92,12 @@ class StatusPanelMixin:
         self.api_key_edit.returnPressed.connect(self._apply_api_key)
         self.api_key_edit.setVisible(False)
         top.addWidget(self.api_key_edit)
+        connection_col.addLayout(top)
+        # 엔진 요약은 모델/버전 중복을 없애고 여기 한 줄에만 표시된다.
+        self.engine_info_label = QLabel("엔진 정보 대기 중…")
+        self.engine_info_label.setProperty("hint", "true")
+        self.engine_info_label.setWordWrap(True)
+        connection_col.addWidget(self.engine_info_label)
         col.addWidget(connection_box)
 
         # 2) 상단 4 KPI 카드(현재값 + 추세 그래프).
@@ -131,10 +139,6 @@ class StatusPanelMixin:
 
         # 3a) GPU / 호스트 / 슬롯을 가로 한 줄에 나란히 둔다.
         #     GPU·슬롯이 여러 개면 각 칸 안에서 세로로 쌓인다.
-        self._slot_summary = QLabel("엔진 정보 대기 중…")
-        self._slot_summary.setProperty("strong", "true")
-        inner_col.addWidget(self._slot_summary)
-
         cards_row = QHBoxLayout()
         cards_row.setSpacing(8)
 
@@ -377,7 +381,14 @@ class StatusPanelMixin:
                 break
         if not shown:
             shown = str(engine.get("model") or "-")
-        self.model_label.setText(f"모델: {shown}")
+        self.model_label.setText(f"모델: {shown} · v{engine.get('version') or '-'}")
+        live_slots = live.get("slots") or {}
+        self.engine_info_label.setText(
+            f"컨텍스트 한도 {_fmt_int(engine.get('max_context'))} · "
+            f"슬롯 {_fmt_int(live_slots.get('active'))}/"
+            f"{_fmt_int(live_slots.get('total'))} 활성 · "
+            f"대기열 {_fmt_int(live_slots.get('queue_depth'))} · "
+            f"단계 {live.get('phase') or '-'}")
 
         # KPI: 현재값 + 추세 그래프(탭이 숨어 있어도 그래프 데이터는 쌓인다).
         tok_s = live.get("tok_s")
@@ -407,7 +418,7 @@ class StatusPanelMixin:
 
         self._render_hardware(data.get("hardware") or {},
                               data.get("hardware_static") or {})
-        self._render_slots(data.get("slots") or [], engine, live)
+        self._render_slots(data.get("slots") or [])
         self._render_requests(data.get("requests") or [])
 
     def _render_requests(self, requests: list):
@@ -524,7 +535,7 @@ class StatusPanelMixin:
             f"{_fmt_int((hw_static or {}).get('cores'))}코어/"
             f"{_fmt_int((hw_static or {}).get('threads'))}스레드")
 
-    def _render_slots(self, slots: list, engine: dict, live: dict):
+    def _render_slots(self, slots: list):
         """슬롯별 카드(상태/컨텍스트/속도/채택/히트 + 속도 그래프)."""
         rows = [s for s in slots if isinstance(s, dict)]
         keys = [s.get("id") for s in rows if s.get("id") is not None]
@@ -540,15 +551,6 @@ class StatusPanelMixin:
                 self._slot_cards[key] = card
                 container.addWidget(card["box"])
         self._slot_placeholder.setVisible(not self._slot_cards)
-        live_slots = live.get("slots") or {}
-        # 엔진 요약은 카드 위에 작은 한 줄로 남긴다.
-        self._slot_summary.setText(
-            f"엔진: {engine.get('model') or '-'} v{engine.get('version') or '-'} · "
-            f"컨텍스트 한도 {_fmt_int(engine.get('max_context'))} · "
-            f"슬롯 {_fmt_int(live_slots.get('active'))}/"
-            f"{_fmt_int(live_slots.get('total'))} 활성 · "
-            f"대기열 {_fmt_int(live_slots.get('queue_depth'))} · "
-            f"단계 {live.get('phase') or '-'}")
         for s in rows:
             card = self._slot_cards.get(s.get("id"))
             if card is None:
