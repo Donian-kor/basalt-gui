@@ -60,15 +60,15 @@ def _stat_row(caption: str, tooltip: str = "") -> tuple[QWidget, QLabel]:
 
 
 def _graph(capacity: int, tip: str, color: str,
-           fixed_max: float | None = None) -> Sparkline:
-    g = Sparkline(capacity=capacity, fixed_max=fixed_max, color=color)
+           fixed_max: float | None = None, label: str = "") -> Sparkline:
+    g = Sparkline(capacity=capacity, fixed_max=fixed_max, color=color, label=label)
     g.setToolTip(tip)
     return g
 
 
 def make_metric_graph_card(title: str, tooltip: str, graph_tooltip: str,
                            fixed_max: float | None = None,
-                           color: str = COLOR_DECODE) -> tuple:
+                           color: str = COLOR_DECODE, label: str = "") -> tuple:
     """상단 KPI 카드: 현재값 + 추세 그래프. (카드, 값 라벨, 그래프)."""
     box = _card(title, tooltip)
     col = QVBoxLayout(box)
@@ -79,48 +79,55 @@ def make_metric_graph_card(title: str, tooltip: str, graph_tooltip: str,
     value.setAlignment(Qt.AlignmentFlag.AlignCenter)
     value.setAccessibleName(title)
     col.addWidget(value)
-    graph = _graph(_GRAPH_CAPACITY, graph_tooltip, color, fixed_max)
+    graph = _graph(_GRAPH_CAPACITY, graph_tooltip, color, fixed_max, label)
     col.addWidget(graph)
     return box, value, graph
 
 
 def make_gpu_card(name: str) -> dict:
-    """GPU 한 장 카드: 숫자 4개 + 추세 그래프 2개(점유율, VRAM)."""
+    """GPU 한 장 카드: 왼쪽은 숫자 4개, 오른쪽은 그래프 2개(세로 배열)."""
     box = _card(name)
-    col = QVBoxLayout(box)
-    col.setContentsMargins(8, 6, 8, 8)
-    col.setSpacing(3)
+    outer = QVBoxLayout(box)
+    outer.setContentsMargins(8, 6, 8, 8)
+    outer.setSpacing(3)
 
+    body = QHBoxLayout()
+    body.setSpacing(8)
+
+    left = QVBoxLayout()
+    left.setSpacing(3)
     header = QLabel(name)
     header.setProperty("strong", "true")
     header.setWordWrap(True)
-    col.addWidget(header)
+    left.addWidget(header)
 
     cells = {}
     for key, caption in (("util", "점유"), ("temp", "온도"),
                          ("power", "전력"), ("mem", "메모리")):
         row, value = _stat_row(caption)
         cells[key] = value
-        col.addWidget(row)
-
+        left.addWidget(row)
     bw_row, cells["bw"] = _stat_row("대역폭")
-    col.addWidget(bw_row)
+    left.addWidget(bw_row)
     note = QLabel("-")
     note.setProperty("cardLabel", "true")
     note.setWordWrap(True)
     cells["note"] = note
-    col.addWidget(note)
+    left.addWidget(note)
+    body.addLayout(left, 2)
 
-    graphs = QHBoxLayout()
-    graphs.setSpacing(6)
+    right = QVBoxLayout()
+    right.setSpacing(6)
     cells["util_graph"] = _graph(_GRAPH_CAPACITY, "GPU 점유율 추세(%)",
-                                 COLOR_GPU_UTIL, 100.0)
+                                 COLOR_GPU_UTIL, 100.0, "점유 %")
     cells["mem_graph"] = _graph(_GRAPH_CAPACITY, "VRAM 점유 추세(%)",
-                                COLOR_GPU_MEM, 100.0)
-    graphs.addWidget(cells["util_graph"])
-    graphs.addWidget(cells["mem_graph"])
-    col.addLayout(graphs)
+                                COLOR_GPU_MEM, 100.0, "VRAM %")
+    for g in (cells["util_graph"], cells["mem_graph"]):
+        g.setMinimumWidth(90)
+        right.addWidget(g)
+    body.addLayout(right, 1)
 
+    outer.addLayout(body)
     cells["box"] = box
     cells["header"] = header
     return cells
@@ -148,8 +155,9 @@ def make_host_card() -> dict:
     graphs = QHBoxLayout()
     graphs.setSpacing(6)
     cells["cpu_graph"] = _graph(_GRAPH_CAPACITY, "CPU 점유율 추세(%)",
-                                COLOR_GPU_UTIL, 100.0)
-    cells["ram_graph"] = _graph(_GRAPH_CAPACITY, "RAM 사용량 추세", COLOR_VRAM)
+                                COLOR_GPU_UTIL, 100.0, "CPU %")
+    cells["ram_graph"] = _graph(_GRAPH_CAPACITY, "RAM 사용량 추세",
+                                COLOR_VRAM, None, "RAM")
     graphs.addWidget(cells["cpu_graph"])
     graphs.addWidget(cells["ram_graph"])
     col.addLayout(graphs)
@@ -179,7 +187,7 @@ def make_slot_card() -> dict:
         grid.addWidget(line, row_idx, 0)
 
     cells["graph"] = _graph(_GRAPH_CAPACITY, "슬롯 생성 속도(tok/s) 추세",
-                            COLOR_SLOT_SPEED)
+                            COLOR_SLOT_SPEED, None, "tok/s")
     grid.addWidget(cells["graph"], 1, 1, 5, 1)
 
     cells["box"] = box

@@ -95,18 +95,19 @@ class StatusPanelMixin:
         metrics = QHBoxLayout()
         metrics.setSpacing(8)
         self._kpi: dict[str, tuple[QLabel, Sparkline]] = {}
-        for key, title, tooltip, graph_tip, fixed_max, color in (
+        for key, title, tooltip, graph_tip, fixed_max, color, label in (
             ("decode", "디코드 속도", "현재 생성 속도(tok/s)",
-             "최근 디코드 속도(tok/s) 추세", None, COLOR_DECODE),
+             "최근 디코드 속도(tok/s) 추세", None, COLOR_DECODE, "디코드"),
             ("prefill", "프리필 속도", "프롬프트를 읽는 평균 속도(tok/s)",
-             "최근 프리필 속도(tok/s) 추세", None, COLOR_PREFILL),
+             "최근 프리필 속도(tok/s) 추세", None, COLOR_PREFILL, "프리필"),
             ("vram", "익스퍼트 VRAM", "VRAM에 상주 중인 전문가 / 전체 전문가",
-             "VRAM 상주 전문가 수 추세", None, COLOR_VRAM),
+             "VRAM 상주 전문가 수 추세", None, COLOR_VRAM, "VRAM"),
             ("ssd", "SSD 전문가", "SSD에 있는 전문가 수",
-             "SSD 전문가 수 추세", None, COLOR_SSD),
+             "SSD 전문가 수 추세", None, COLOR_SSD, "SSD"),
         ):
             box, value, graph = make_metric_graph_card(
-                title, tooltip, graph_tip, fixed_max=fixed_max, color=color)
+                title, tooltip, graph_tip, fixed_max=fixed_max, color=color,
+                label=label)
             self._kpi[key] = (value, graph)
             metrics.addWidget(box, 1)
         col.addLayout(metrics)

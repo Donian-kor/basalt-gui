@@ -11,7 +11,7 @@ from collections import deque
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QStyleOption, QWidget, QStyle
 
 
 class Series:
@@ -58,17 +58,24 @@ class Sparkline(QWidget):
     """최근 값을 선으로 이어 그리는 작은 그래프."""
 
     def __init__(self, capacity: int = 60, fixed_max: float | None = None,
-                 color: str = "#2563eb", parent=None):
+                 color: str = "#2563eb", label: str = "", parent=None):
         super().__init__(parent)
         self.series = Series(capacity)
         self._fixed_max = fixed_max
         self._color = QColor(color)
+        self._label = str(label or "")
         self.setMinimumHeight(34)
         self.setMinimumWidth(60)
         self.setProperty("sparkline", "true")
         # QSS 배경/테두리를 받으려면 직접 그리는 위젯에도 이 속성이 필요하다.
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setToolTip("최근 값의 변화 추세(오른쪽이 최신)")
+        self.setToolTip(f"{self._label} 추세(오른쪽이 최신)" if self._label
+                        else "최근 값의 변화 추세(오른쪽이 최신)")
+
+    def set_label(self, text: str):
+        """그래프 왼쪽 위에 표시할 역할 이름."""
+        self._label = str(text or "")
+        self.update()
 
     @property
     def color(self) -> QColor:
@@ -92,12 +99,18 @@ class Sparkline(QWidget):
         rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        # 직접 그리는 위젯이라 QSS 배경/테두리는 수동으로 먼저 그린다.
+        opt = QStyleOption()
+        opt.initFrom(self)
+        self.style().drawPrimitive(QStyle.PrimitiveElement.PE_Widget,
+                                   opt, painter, self)
         if len(values) < 2 or rect.width() <= 0 or rect.height() <= 0:
             # 데이터가 충분하지 않으면 안내 점선만 얇게 남긴다.
             pen = QPen(QColor("#c9d1dc"), 1, Qt.PenStyle.DashLine)
             painter.setPen(pen)
             mid = rect.center().y()
             painter.drawLine(QPointF(rect.left(), mid), QPointF(rect.right(), mid))
+            self._draw_label(painter, rect)
             painter.end()
             return
         lo, hi = _scale(values, self._fixed_max)
@@ -124,4 +137,20 @@ class Sparkline(QWidget):
         last = points[-1]
         painter.setBrush(self._color)
         painter.drawEllipse(QRectF(last.x() - 2.2, last.y() - 2.2, 4.4, 4.4))
+        self._draw_label(painter, rect)
         painter.end()
+
+    def _draw_label(self, painter, rect: QRectF):
+        """그래프 안쪽 왼쪽 위에 '점유'·'VRAM'처럼 역할 단어를 적는다."""
+        if not self._label:
+            return
+        font = painter.font()
+        font.setPointSize(10)
+        font.setBold(True)
+        painter.setFont(font)
+        band = QRectF(rect.left() + 2, rect.top() + 1,
+                      max(0.0, rect.width() - 4), 15)
+        painter.fillRect(band, QColor(255, 255, 255, 220))
+        painter.setPen(QColor("#334155"))
+        painter.drawText(band, Qt.AlignmentFlag.AlignLeft
+                         | Qt.AlignmentFlag.AlignVCenter, self._label)
