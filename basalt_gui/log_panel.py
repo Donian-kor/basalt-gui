@@ -33,9 +33,10 @@ class LogPanelMixin:
     def _build_log_panel(self) -> QWidget:
         """스플리터 아래쪽에 들어가는 로그 영역."""
         box = QGroupBox("로그")
+        box.setMinimumHeight(64)   # 너무 눌리면 필터 줄이 겹쳐 보인다
         col = QVBoxLayout(box)
-        col.setContentsMargins(6, 6, 6, 6)
-        col.setSpacing(4)
+        col.setContentsMargins(6, 4, 6, 4)
+        col.setSpacing(3)
 
         row = QHBoxLayout()
         row.addWidget(QLabel("표시"))
@@ -63,6 +64,8 @@ class LogPanelMixin:
         self.log_text = QPlainTextEdit()
         self.log_text.setReadOnly(True)
         self.log_text.setMaximumBlockCount(LOG_MAX_BLOCKS)
+        # 창이 작을 때 로그가 대시보드를 밀어내지 않게 최소 높이를 낮춘다.
+        self.log_text.setMinimumSize(0, 18)
         self.log_text.setToolTip("서버 로그가 등급 색으로 표시됩니다.")
         self.log_text.setAccessibleName("서버 로그")
         col.addWidget(self.log_text)

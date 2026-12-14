@@ -31,10 +31,8 @@ from PySide6.QtWidgets import (
 )
 
 from .formatters import _fmt_gib, _fmt_int, _fmt_num, _fmt_pct
-from .sparkline import Sparkline
 from .status_cards import (
-    COLOR_DECODE, COLOR_PREFILL, COLOR_SSD, COLOR_VRAM,
-    make_dashboard_card, make_gpu_section, make_metric_graph_card,
+    make_dashboard_card, make_gpu_section, make_metric_card,
     make_slot_section,
 )
 from .ui_widgets import _set_button_icon
@@ -55,19 +53,24 @@ class StatusPanelMixin:
         col.setContentsMargins(10, 10, 10, 10)
         col.setSpacing(8)
 
-        # 1) 현재 모델과 연결 상태를 한 카드에 모은다.
+        # 1) 현재 모델과 연결 상태를 한 카드에 모은다(한 줄: 연결·모델·엔진 요약).
         connection_box = QGroupBox("현재 연결")
         connection_col = QVBoxLayout(connection_box)
-        connection_col.setContentsMargins(10, 6, 10, 10)
-        connection_col.setSpacing(4)
+        connection_col.setContentsMargins(10, 4, 10, 6)
+        connection_col.setSpacing(2)
         top = QHBoxLayout()
-        top.setSpacing(8)
+        top.setSpacing(10)
         self.conn_label = QLabel("연결: 대기 중")
         self.conn_label.setProperty("hint", "true")
         top.addWidget(self.conn_label)
         self.model_label = QLabel("모델: -")
         self.model_label.setProperty("strong", "true")
-        top.addWidget(self.model_label, 1)
+        top.addWidget(self.model_label)
+        # 엔진 요약은 모델/버전 바로 뒤에 이어 붙여 한 줄로 유지한다(중복 없음).
+        self.engine_info_label = QLabel("엔진 정보 대기 중…")
+        self.engine_info_label.setProperty("hint", "true")
+        top.addWidget(self.engine_info_label)
+        top.addStretch(1)
         self.unload_btn = QPushButton("언로드")
         self.unload_btn.setProperty("flat", "true")
         self.unload_btn.setToolTip("로드된 모델을 내립니다(POST /v1/unload).\n"
@@ -93,30 +96,20 @@ class StatusPanelMixin:
         self.api_key_edit.setVisible(False)
         top.addWidget(self.api_key_edit)
         connection_col.addLayout(top)
-        # 엔진 요약은 모델/버전 중복을 없애고 여기 한 줄에만 표시된다.
-        self.engine_info_label = QLabel("엔진 정보 대기 중…")
-        self.engine_info_label.setProperty("hint", "true")
-        self.engine_info_label.setWordWrap(True)
-        connection_col.addWidget(self.engine_info_label)
         col.addWidget(connection_box)
 
-        # 2) 상단 4 KPI 카드(현재값 + 추세 그래프).
+        # 2) 상단 4 KPI 카드(큰 숫자만 표시).
         metrics = QHBoxLayout()
         metrics.setSpacing(8)
-        self._kpi: dict[str, tuple[QLabel, Sparkline]] = {}
-        for key, title, tooltip, graph_tip, color in (
-            ("decode", "디코드 속도", "현재 생성 속도(tok/s)",
-             "최근 디코드 속도(tok/s) 추세", COLOR_DECODE),
-            ("prefill", "프리필 속도", "프롬프트를 읽는 평균 속도(tok/s)",
-             "최근 프리필 속도(tok/s) 추세", COLOR_PREFILL),
-            ("vram", "익스퍼트 VRAM", "VRAM에 상주 중인 전문가 / 전체 전문가",
-             "VRAM 상주 전문가 수 추세", COLOR_VRAM),
-            ("ssd", "SSD 전문가", "SSD에 있는 전문가 수",
-             "SSD 전문가 수 추세", COLOR_SSD),
+        self._kpi: dict[str, QLabel] = {}
+        for key, title, tooltip in (
+            ("decode", "디코드 속도", "현재 생성 속도(tok/s)"),
+            ("prefill", "프리필 속도", "프롬프트를 읽는 평균 속도(tok/s)"),
+            ("vram", "익스퍼트 VRAM", "VRAM에 상주 중인 전문가 / 전체 전문가"),
+            ("ssd", "SSD 전문가", "SSD에 있는 전문가 수"),
         ):
-            box, value, graph = make_metric_graph_card(
-                title, tooltip, graph_tip, color=color)
-            self._kpi[key] = (value, graph)
+            box, value = make_metric_card(title, tooltip)
+            self._kpi[key] = value
             metrics.addWidget(box, 1)
         col.addLayout(metrics)
 
@@ -200,6 +193,9 @@ class StatusPanelMixin:
             splitter.setStretchFactor(0, 3)
             splitter.setStretchFactor(1, 1)
         self._splitter = splitter
+        # 창이 작으면 저장된 비율대로 나눠도 대시보드가 눌린다. 첫 배치 때 한 번만 보정한다.
+        self._splitter_fitted = False
+        splitter.installEventFilter(self)
         # 움직임이 멈춘 뒤 한 번만 저장한다(드래그 내내 쓰지 않게).
         self._splitter_save_timer = QTimer(self)
         self._splitter_save_timer.setSingleShot(True)
@@ -335,7 +331,40 @@ class StatusPanelMixin:
                 and event.type() == QEvent.Type.MouseButtonPress):
             self._show_log_tab()
             return True
+        if (obj is getattr(self, "_splitter", None)
+                and event.type() == QEvent.Type.Resize):
+            self._fit_status_splitter()
         return super().eventFilter(obj, event)
+
+    def _fit_status_splitter(self):
+        """대시보드가 로그에 밀려 안 보이면 한 번만 비율을 다시 나눈다.
+
+        저장된 비율은 큰 창 기준이라, 작은 창에서 그대로 쓰면 위 칸이
+        60px 남짓으로 눌려 카드가 잘린다. 그럴 때만 위 칸을 넉넉히 준다.
+        """
+        if getattr(self, "_splitter_fitted", True):
+            return
+        splitter = getattr(self, "_splitter", None)
+        if splitter is None:
+            return
+        total = splitter.height()
+        sizes = splitter.sizes()
+        if total < 120 or len(sizes) != 2:
+            return
+        self._splitter_fitted = True
+        # 카드 한 장(슬롯·호스트·GPU)이 읽히는 높이를 기준으로 잡는다.
+        want = getattr(self, "_dash", None)
+        need = 300
+        if want is not None:
+            need = max(240, want["box"].sizeHint().height() + 8)
+        if sizes[0] >= min(need, int(total * 0.75)):
+            return
+        if total < 260:                     # 아주 낮은 창: 대시보드 우선
+            give = max(60, int(total * 0.6))
+        else:
+            give = min(int(total * 0.72), total - 80)   # 로그도 한 줄은 보이게
+        if give > sizes[0]:
+            splitter.setSizes([give, total - give])
 
     # -- 렌더링 ---------------------------------------------------------------
     def _on_state_update(self, data: dict):
@@ -373,25 +402,17 @@ class StatusPanelMixin:
             f"대기열 {_fmt_int(live_slots.get('queue_depth'))} · "
             f"단계 {live.get('phase') or '-'}")
 
-        # KPI: 현재값 + 추세 그래프(탭이 숨어 있어도 그래프 데이터는 쌓인다).
+        # KPI: 큰 숫자만 표시한다.
         tok_s = live.get("tok_s")
         prefill = live.get("prefill_tok_s_mean")
         spill = engine.get("spill") or {}
-        value, graph = self._kpi["decode"]
-        value.setText(f"{_fmt_num(tok_s)} tok/s")
-        graph.push(tok_s if isinstance(tok_s, (int, float)) else None)
-        value, graph = self._kpi["prefill"]
-        value.setText(f"{_fmt_num(prefill)} tok/s")
-        graph.push(prefill if isinstance(prefill, (int, float)) else None)
+        self._kpi["decode"].setText(f"{_fmt_num(tok_s)} tok/s")
+        self._kpi["prefill"].setText(f"{_fmt_num(prefill)} tok/s")
         expert_slots = engine.get("expert_slots")
         total_experts = spill.get("total")
-        value, graph = self._kpi["vram"]
-        value.setText(f"{_fmt_int(expert_slots)} / {_fmt_int(total_experts)}")
-        graph.push(expert_slots if isinstance(expert_slots, (int, float)) else None)
-        value, graph = self._kpi["ssd"]
-        value.setText(_fmt_int(spill.get("experts")))
-        graph.push(spill.get("experts")
-                   if isinstance(spill.get("experts"), (int, float)) else None)
+        self._kpi["vram"].setText(
+            f"{_fmt_int(expert_slots)} / {_fmt_int(total_experts)}")
+        self._kpi["ssd"].setText(_fmt_int(spill.get("experts")))
 
         # 누계(웹 UI의 사용량 버튼과 동일하게 버튼 글귀/툴팁으로 표시)
         self._update_totals_button(totals)
@@ -485,13 +506,13 @@ class StatusPanelMixin:
                          f" / KV {_fmt_gib(parts.get('kv'))}"
                          f" / 기타 {_fmt_gib(parts.get('other'))} GiB")
             card["note"].setText(note)
-            # 값은 그래프 안 라벨에 그대로 적는다(밖에 중복 라벨을 두지 않는다).
+            card["mem"].setText(f"{_fmt_gib(mem_used)}/{_fmt_gib(mem_total)} GiB")
+            # 그래프 안에는 짧은 값만(160px 폭을 넘지 않게).
             card["util_graph"].set_label(f"점유 {_fmt_int(gpu.get('util'))}%")
             card["util_graph"].push(gpu.get("util")
                                    if isinstance(gpu.get("util"), (int, float)) else None)
             card["mem_graph"].set_label(
-                f"VRAM {_fmt_gib(mem_used)}/{_fmt_gib(mem_total)}G"
-                + (f" · {mem_pct:.0f}%" if mem_pct is not None else ""))
+                f"VRAM {mem_pct:.0f}%" if mem_pct is not None else "VRAM -")
             card["mem_graph"].push(mem_pct)
 
         host = self._host_card
@@ -502,13 +523,13 @@ class StatusPanelMixin:
                 ram_pct = float(ram_used or 0) / float(ram_total) * 100
         except (TypeError, ZeroDivisionError, ValueError):
             ram_pct = None
+        host["ram"].setText(f"{_fmt_gib(ram_used)}/{_fmt_gib(ram_total)} GiB")
         host["disk"].setText(f"{_fmt_num(hw.get('disk_read_mb'))} MB/s")
         host["cpu_graph"].set_label(f"CPU {_fmt_int(hw.get('cpu'))}%")
         host["cpu_graph"].push(hw.get("cpu")
                                if isinstance(hw.get("cpu"), (int, float)) else None)
         host["ram_graph"].set_label(
-            f"RAM {_fmt_gib(ram_used)}/{_fmt_gib(ram_total)}G"
-            + (f" · {ram_pct:.0f}%" if ram_pct is not None else ""))
+            f"RAM {ram_pct:.0f}%" if ram_pct is not None else "RAM -")
         host["ram_graph"].push(ram_pct)
         # 실제로 읽히는 정보만: 드라이버/CUDA/스레드 수.
         host["header"].setText(

@@ -112,7 +112,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
 
         self.setWindowTitle("Basalt 설정 도우미")
         self.setMinimumSize(880, 560)
-        self.resize(1060, 620)
+        self.resize(1180, 820)
         # 사용자가 조정한 창 크기·위치를 기억해 다음에 시작할 때 복원한다.
         geo = _load_window_geometry()
         if geo:

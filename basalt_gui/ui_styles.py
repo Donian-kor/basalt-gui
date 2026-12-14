@@ -78,9 +78,9 @@ QGroupBox[metric="true"] {{ margin-top: 10px; padding-top: 6px; }}
 QGroupBox[metric="true"]::title {{ color: #64748B; font-weight: 600; }}
 QLabel[metricValue="true"] {{
     color: #0F172A;
-    font-size: 20pt;
+    font-size: 14pt;
     font-weight: 700;
-    padding: 4px 2px 8px 2px;
+    padding: 0px 2px 4px 2px;
 }}
 /* 카드의 '항목: 값' 한 줄 — 값이 바로 옆에 붙고 크게 읽힌다 */
 QLabel[cardLabel="true"] {{ color: #475569; font-size: 11pt; }}
@@ -186,6 +186,11 @@ QWidget[sparkline="true"] {{
     background-color: #FFFFFF;
     border: 1px solid #EEF2F7;
     border-radius: 6px;
+}}
+/* 대시보드 섹션 구분선 */
+QFrame[separator="true"] {{
+    background-color: #E2E8F0;
+    border: none;
 }}
 /* 상태/로그 스플리터 손잡이: 얇은 구분선, 잡으면 눈에 띄게 */
 QSplitter::handle:vertical {{
