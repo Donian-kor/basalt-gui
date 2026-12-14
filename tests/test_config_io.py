@@ -360,5 +360,39 @@ class HealthTest(unittest.TestCase):
             self._check(side_effect=URLError(ConnectionRefusedError("no"))), "down")
 
 
+class HardwareDetectionTest(unittest.TestCase):
+    def test_parse_gpu_query(self):
+        self.assertEqual(
+            config_io._parse_gpu_query("NVIDIA GeForce RTX 5060, 8188\n"),
+            ("NVIDIA GeForce RTX 5060", 8188))
+        self.assertEqual(config_io._parse_gpu_query(""), ("", None))
+
+    def test_reference_hardware_requires_matching_parts(self):
+        self.assertTrue(config_io._is_reference_hardware(
+            "AMD Ryzen 5 9600X 6-Core Processor", 31.9,
+            "NVIDIA GeForce RTX 5060", 8188))
+        # 실제 레지스트리 이름처럼 X가 빠져도 기준 PC로 본다.
+        self.assertTrue(config_io._is_reference_hardware(
+            "AMD Ryzen 5 9600 6-Core Processor", 31.2,
+            "NVIDIA GeForce RTX 5060", 8151))
+        self.assertFalse(config_io._is_reference_hardware(
+            "AMD Ryzen 5 9600 6-Core Processor", 31.2,
+            "NVIDIA GeForce RTX 5060 Ti", 16303))
+        self.assertFalse(config_io._is_reference_hardware(
+            "AMD Ryzen 5 9600X 6-Core Processor", 15.9,
+            "NVIDIA GeForce RTX 5060", 8188))
+        self.assertFalse(config_io._is_reference_hardware(
+            "Intel Core i7", 31.9, "NVIDIA GeForce RTX 4070", 12288))
+
+    def test_universal_recommendations_are_portable_subset(self):
+        # 크기처럼 컴퓨터마다 달라지는 항목은 보편 추천에 넣지 않는다.
+        self.assertNotIn(("engine", "resident-budget-gib"),
+                         config_io.UNIVERSAL_RECOMMENDATIONS)
+        self.assertNotIn(("engine", "pool-workers"),
+                         config_io.UNIVERSAL_RECOMMENDATIONS)
+        self.assertEqual(
+            config_io.UNIVERSAL_RECOMMENDATIONS[("engine", "ram-reserve-mib")], 2048)
+
+
 if __name__ == "__main__":
     unittest.main()

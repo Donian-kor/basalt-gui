@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import shutil
 import socket
+import subprocess
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -93,6 +95,137 @@ MEMORY_LEAN = {
 }
 
 FOUR_BIT_KV = {"nvfp4", "q4_0", "k8v4", "k8v5"}
+
+# 다른 컴퓨터에서도 안전하게 권할 수 있는 공식 기본값/보편적인 선택만 모은다.
+# 메모리 크기처럼 컴퓨터마다 달라지는 항목(resident-budget-gib, pool-workers 등)은
+# 일부러 넣지 않는다. 그런 항목의 추천 버튼은 이 PC가 아닐 때 꺼진다.
+UNIVERSAL_RECOMMENDATIONS = {
+    ("models", 0, "gpu"): "0",
+    ("models", 0, "kv"): "int8",
+    ("models", 0, "max-running"): 1,
+    ("models", 0, "spec"): 8,
+    ("models", 0, "fit-max-tokens"): True,
+    ("models", 0, "vision"): "off",
+    ("models", 0, "reasoning-budget-tokens"): 0,
+    ("engine", "ram-reserve-mib"): 2048,
+    ("engine", "ple-io"): "direct",
+    ("server", "host"): "127.0.0.1",
+    ("server", "port"): 8080,
+    ("server", "open"): False,
+}
+
+
+def _parse_gpu_query(text: str) -> tuple[str, int | None]:
+    """nvidia-smi CSV 한 줄('이름, MiB')을 (이름, VRAM MiB)로 바꾼다."""
+    for line in str(text or "").splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) >= 2 and parts[0]:
+            try:
+                return parts[0], int(float(parts[1]))
+            except ValueError:
+                continue
+    return "", None
+
+
+def _is_reference_hardware(cpu_name, ram_gib, gpu_name, vram_mib) -> bool:
+    """MACHINE_OPTIMAL을 측정했던 기준 PC(Ryzen 5 9600X / RTX 5060 8GB / 32GB)인지."""
+    cpu = str(cpu_name or "").upper()
+    gpu = str(gpu_name or "").upper()
+    # 레지스트리의 CPU명은 '9600X'의 X가 빠진 '9600'으로 읽히는 경우가 있다.
+    return ("9600" in cpu and "RTX 5060" in gpu and "RTX 5060 TI" not in gpu
+            and bool(vram_mib) and vram_mib <= 9000
+            and bool(ram_gib) and ram_gib >= 30)
+
+
+def _detect_cpu_name() -> str:
+    if os.name == "nt":
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            ) as key:
+                value, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+                return str(value).strip()
+        except Exception:  # noqa: BLE001
+            pass
+    return platform.processor() or platform.machine()
+
+
+def _detect_ram_gib() -> float | None:
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class _MemoryStatus(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = _MemoryStatus()
+            stat.dwLength = ctypes.sizeof(stat)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                return stat.ullTotalPhys / (1024 ** 3)
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / (1024 ** 3)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _detect_gpu() -> tuple[str, int | None]:
+    candidates = [shutil.which("nvidia-smi")]
+    if os.name == "nt":
+        candidates.append(r"C:\Windows\System32\nvidia-smi.exe")
+    exe = next((p for p in candidates if p and Path(p).is_file()), None)
+    if not exe:
+        return "", None
+    kwargs = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        run = subprocess.run(
+            [exe, "--query-gpu=name,memory.total",
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=3, **kwargs)
+    except Exception:  # noqa: BLE001 - GPU를 못 읽으면 추천만 보수적으로 제한한다
+        return "", None
+    return _parse_gpu_query(run.stdout or run.stderr)
+
+
+def detect_hardware() -> dict:
+    """이 컴퓨터의 CPU/RAM/GPU를 읽어 기준 PC 여부를 판정한다(실패해도 예외 없음)."""
+    try:
+        cpu_name = _detect_cpu_name()
+    except Exception:  # noqa: BLE001
+        cpu_name = ""
+    try:
+        ram_gib = _detect_ram_gib()
+    except Exception:  # noqa: BLE001
+        ram_gib = None
+    try:
+        gpu_name, vram_mib = _detect_gpu()
+    except Exception:  # noqa: BLE001
+        gpu_name, vram_mib = "", None
+    return {
+        "cpu_name": cpu_name,
+        "cpu_count": os.cpu_count(),
+        "ram_gib": ram_gib,
+        "gpu_name": gpu_name,
+        "vram_mib": vram_mib,
+        "is_reference": _is_reference_hardware(cpu_name, ram_gib, gpu_name, vram_mib),
+    }
 
 # 숫자여야 하는 필드: 경로 -> "int" | "float". 문자열 숫자가 아닌 값은 ConfigError.
 _NUMERIC_FIELDS = {
@@ -364,8 +497,8 @@ def validate(cfg: dict) -> list[str]:
         out.append("선택한 KV는 4-bit 계열입니다. --kv-resident 옵션과는 함께 쓸 수 없습니다"
                    "(이 도구에는 kv-resident 설정이 없어 해당 없음).")
     if spec in (0, 1):
-        out.append(f"spec={spec}: 예측 드래프터를 로드하지 않습니다. 실측으로 이 기기에서 "
-                   "생성 속도가 26~57% 낮아집니다(51~53 → 68~80 t/s).")
+        out.append(f"spec={spec}: 예측 드래프터를 로드하지 않습니다. "
+                   "생성 속도가 느려질 수 있습니다.")
     if vision == "off":
         out.append("vision=off: 이미지가 들어온 요청은 오류가 납니다. 이미지를 쓸 일이 "
                    "있으면 dynamic으로 두세요.")

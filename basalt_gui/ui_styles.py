@@ -129,6 +129,16 @@ QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {{ border
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
     border: 2px solid {C_PRIMARY};
 }}
+/* 저장값과 달라진 필드: 한눈에 보이도록 연한 노랑 배경 + 주황 테두리 */
+QLineEdit[changed="true"], QComboBox[changed="true"],
+QSpinBox[changed="true"], QDoubleSpinBox[changed="true"] {{
+    background-color: #FEF3C7;
+    border: 2px solid #D97706;
+    color: #92400E;
+}}
+QLabel[changed="true"] {{ color: #92400E; font-weight: 700; }}
+QCheckBox[changed="true"] {{ color: #92400E; font-weight: 700; }}
+QCheckBox[changed="true"]::indicator {{ border: 2px solid #D97706; background-color: #FDE68A; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{
     background-color: #F1F5F9; color: #94A3B8;
 }}
