@@ -1,0 +1,276 @@
+"""Basalt 설정 도우미 - 벤치마크(기능 4) 로직 레이어.
+
+basalt-bench 실행 명령 만들기, 출력 파싱, 측정 이력 보관을 담당한다.
+Qt를 쓰지 않아 단위 테스트가 가능하며, 워커(스레드)는 bench_worker가 맡는다.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from datetime import datetime
+from pathlib import Path
+
+from . import config_io
+
+# 이력/로그를 보관할 앱 폴더(%APPDATA%\BasaltGUI\bench).
+HISTORY_LIMIT = 20   # 보관할 이력 건수 상한
+LOG_LIMIT = 20       # 보관할 원시 로그 파일 개수 상한
+LOG_MAX_LINES = 2000  # 한 로그 파일에서 기억하는 최대 줄 수
+
+# 표 한 행: "| pp16384 | 7260 | - | - |" / "| tg conv | 90 | 68.0 | 2.64 |"
+_ROW_RE = re.compile(
+    r"^\s*\|\s*([^|]+?)\s*\|\s*([0-9.]+)\s*\|\s*([0-9.]+|-)\s*\|\s*([0-9.]+|-)\s*\|?\s*$")
+# "basalt-bench  build fc721dec25  power limit 145 W"
+_BUILD_RE = re.compile(r"\bbuild\s+(\w+)\s+power limit\s+([0-9.]+\s*W)", re.IGNORECASE)
+# "community-1: prefill 16K ... decode ..." 한 줄 요약
+_SUMMARY_RE = re.compile(r"^\s*(community-\d+:.*)$")
+# "the run was written to .../01dbae9cf1ae.json"
+_ROWFILE_RE = re.compile(r"run was written to\s+(\S+)")
+
+# 표의 원본 라벨 → 화면에 보여줄 이름
+_ROW_LABELS = {
+    "pp16384": "prefill 16K",
+    "pp65536": "prefill 64K",
+    "pp32768": "prefill 32K",
+    "pp131072": "prefill 128K",
+    "tg conv": "decode conv",
+    "tg struct": "decode struct",
+    "tg prose": "decode prose",
+}
+
+
+def bench_exe() -> Path:
+    """설치 폴더의 basalt-bench 실행 파일 경로."""
+    exe = config_io.BASALT_ROOT / "bin" / "basalt-bench"
+    if os.name == "nt":
+        exe = exe.with_suffix(".exe")
+    return exe
+
+
+def community_dir() -> Path | None:
+    """커뮤니티 행 파일을 쓸 폴더(설치 폴더에 docs/community가 있을 때만)."""
+    d = config_io.BASALT_ROOT / "docs" / "community"
+    return d if d.is_dir() else None
+
+
+def build_command(model: str, community: bool, submitter: str,
+                  community_dir_path: str | None = None) -> list[str]:
+    """벤치마크 실행 명령을 만든다. 조건에 맞지 않으면 ValueError."""
+    model = str(model or "").strip()
+    if not model:
+        raise ValueError("모델 팩 파일(.basalt)을 선택하세요.")
+    model_path = Path(model)
+    if not model_path.exists():
+        raise ValueError(f"모델 팩 파일을 찾을 수 없습니다: {model_path}")
+    cmd = [str(bench_exe()), "--model", str(model_path)]
+    if community:
+        name = str(submitter or "").strip()
+        if not name:
+            raise ValueError("커뮤니티 제출용 이름(submitter)을 입력하세요.")
+        if " " in name:
+            raise ValueError("submitter 이름에는 공백을 넣을 수 없습니다(최대 40자).")
+        if len(name) > 40:
+            raise ValueError("submitter 이름은 40자 이하여야 합니다.")
+        cmd += ["--community", "--submitter", name]
+        # 행 파일을 쓸 폴더를 직접 지정할 때만 붙인다(기본은 엔진이 아는 곳).
+        target = str(community_dir_path or "").strip()
+        if target:
+            cmd += ["--community-dir", target]
+    return cmd
+
+
+def server_busy_reason(host: str, port: int) -> str | None:
+    """서버가 떠 있으면 GPU를 쓰므로 벤치를 막아야 한다. 문제가 없으면 None."""
+    state = config_io.health(host, port, timeout=3.0)
+    if state != "down":
+        return (f"서버가 실행 중입니다({state}). 벤치마크는 GPU를 혼자 써야 하므로 "
+                "먼저 서버를 끄고 실행하세요.")
+    return None
+
+
+def parse_rows(text: str) -> list[dict]:
+    """출력 표에서 측정 행을 뽑는다. [{label, name, tps, accept, draft}]."""
+    rows: list[dict] = []
+    for line in str(text or "").splitlines():
+        m = _ROW_RE.match(line)
+        if not m:
+            continue
+        name = m.group(1).strip()
+        if name.lower() in ("test", "---"):  # 표 머리/구분선은 건너뛴다
+            continue
+        try:
+            tps = float(m.group(2))
+        except ValueError:
+            continue
+        accept = None if m.group(3) == "-" else float(m.group(3))
+        draft = None if m.group(4) == "-" else float(m.group(4))
+        rows.append({"label": _ROW_LABELS.get(name, name), "name": name,
+                     "tps": tps, "accept": accept, "draft": draft})
+    return rows
+
+
+def parse_output(text: str) -> dict:
+    """basalt-bench 출력 전체에서 표·빌드/전력·요약·행 파일을 뽑는다."""
+    text = str(text or "")
+    version, power = "", ""
+    m = _BUILD_RE.search(text)
+    if m:
+        version = m.group(1)
+        power = m.group(2).replace(" ", "")
+    summary = ""
+    for line in text.splitlines():
+        m = _SUMMARY_RE.match(line)
+        if m:
+            summary = m.group(1).strip()
+            break
+    row_file = ""
+    m = _ROWFILE_RE.search(text)
+    if m:
+        row_file = m.group(1)
+    return {"rows": parse_rows(text), "version": version, "power": power,
+            "summary": summary, "row_file": row_file}
+
+
+def parse_community_row(text: str) -> dict | None:
+    """커뮤니티 모드에서 출력한 JSON 행(COMMUNITY ROW: 뒤의 {...})을 파싱한다."""
+    lines = str(text or "").splitlines()
+    start = -1
+    for i, line in enumerate(lines):
+        if "COMMUNITY ROW" in line:
+            start = i
+            break
+    if start < 0:
+        return None
+    block: list[str] = []
+    for line in lines[start + 1:]:
+        if not block and not line.lstrip().startswith("{"):
+            continue  # 표와 행 사이의 빈 줄은 넘긴다
+        block.append(line)
+        if line.rstrip() == "}":
+            break
+    if not block:
+        return None
+    try:
+        data = json.loads("\n".join(block))
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def app_dir() -> Path:
+    r"""이력/로그를 보관할 앱 폴더(%APPDATA%\BasaltGUI\bench, 없으면 만든다)."""
+    base = os.environ.get("APPDATA") or str(Path.home())
+    d = Path(base) / "BasaltGUI" / "bench"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def history_path() -> Path:
+    return app_dir() / "bench-history.json"
+
+
+def logs_dir() -> Path:
+    d = app_dir() / "logs"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def load_history() -> list[dict]:
+    """저장된 이력을 읽는다(없거나 깨졌으면 빈 목록)."""
+    p = history_path()
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [x for x in data if isinstance(x, dict)]
+
+
+def append_history(entry: dict, limit: int = HISTORY_LIMIT) -> list[dict]:
+    """이력 앞에 새 기록을 넣고 상한만 남겨 저장한다(최신이 0번)."""
+    history = [entry] + load_history()
+    history = history[:max(1, int(limit))]
+    history_path().write_text(json.dumps(history, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    return history
+
+
+def save_log(text: str, when: datetime | None = None) -> str:
+    """원시 출력을 로그 파일로 저장하고 경로를 돌려준다(오래된 것은 정리)."""
+    when = when or datetime.now()
+    lines = str(text or "").splitlines()
+    if len(lines) > LOG_MAX_LINES:
+        head = lines[:LOG_MAX_LINES]
+        dropped = len(lines) - len(LOG_MAX_LINES)
+        lines = head + [f"... (이 길이 중 앞 {dropped}줄은 생략) ..."]
+    p = logs_dir() / f"bench-{when:%Y%m%d-%H%M%S}.log"
+    # 같은 초에 여러 번 저장돼도 덮어쓰지 않게 뒤에 번호를 붙인다.
+    n = 2
+    while p.exists():
+        p = logs_dir() / f"bench-{when:%Y%m%d-%H%M%S}-{n}.log"
+        n += 1
+    p.write_text("\n".join(lines), encoding="utf-8")
+    # 이름순이 아닌 쓴 시각(mtime) 순으로 오래된 것을 지운다(같은 초에 여러 개가
+# 생기면 이름의 숫자 순서와 실제 순서가 달라질 수 있으므로).
+    old = sorted(logs_dir().glob("bench-*.log"),
+                 key=lambda p: p.stat().st_mtime, reverse=True)
+    for f in old[LOG_LIMIT:]:
+        try:
+            f.unlink()
+        except OSError:
+            pass
+    return str(p)
+
+
+def make_entry(model: str, community: bool, submitter: str, parsed: dict,
+               exit_code: int, log_path: str) -> dict:
+    """이력 한 건을 만든다(표시/재조회에 쓰는 정보만 담는다)."""
+    return {
+        "ts": datetime.now().isoformat(timespec="seconds"),
+        "model": str(model or ""),
+        "community": bool(community),
+        "submitter": str(submitter or ""),
+        "exit_code": int(exit_code),
+        "version": parsed.get("version", ""),
+        "power": parsed.get("power", ""),
+        "summary": parsed.get("summary", ""),
+        "rows": parsed.get("rows", []),
+        "row_file": parsed.get("row_file", ""),
+        "log_path": log_path,
+    }
+
+
+def format_entry_label(entry: dict) -> str:
+    """이력 목록에 보여줄 한 줄 라벨."""
+    ts = str(entry.get("ts") or "")
+    stamp = ""
+    if len(ts) >= 16:
+        stamp = f"{ts[5:10]} {ts[11:16]}"
+    model = Path(str(entry.get("model") or "")).name or "모델"
+    decode = next((r for r in entry.get("rows", [])
+                   if r.get("label") == "decode conv"), None) or {}
+    tps = decode.get("tps")
+    speed = f"decode {tps:.0f} t/s" if isinstance(tps, (int, float)) else "완료"
+    tag = entry.get("submitter") or ("community" if entry.get("community") else "일반")
+    return f"[{stamp}] {model} · {speed} · {tag}"
+
+
+def elapsed_text(seconds: float) -> str:
+    """측정에 걸린 시간을 'm분 ss초' 형태로."""
+    total = int(max(0.0, float(seconds)))
+    if total < 60:
+        return f"{total}초"
+    return f"{total // 60}분 {total % 60}초"
+
+
+def now_iso() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _stamp() -> float:
+    """테스트에서 시간을 고정할 수 있게 분리한 현재 시각(초)."""
+    return time.time()

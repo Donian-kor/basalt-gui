@@ -39,7 +39,8 @@ from urllib.request import Request, urlopen
 
 from PySide6.QtCore import QObject, QThread, Signal
 
-from . import config_io
+from . import bench, config_io
+from .bench_worker import BenchWorker
 
 
 class Worker(QThread):
@@ -692,6 +693,9 @@ class Controller(QObject):
     pricing_saved = Signal(dict)     # POST api/pricing 결과
     totals_reset = Signal(dict)      # POST api/totals-reset 결과
     stream_status = Signal(str)      # 스트림 연결 상태 문자열(라벨 표시용)
+    # 벤치마크(기능 4): 진행 줄과 측정 결과 한 건. 실패는 error 시그널(kind="bench")로 보낸다.
+    bench_line = Signal(str)
+    bench_result = Signal(dict)
 
     # 서버 시작/재시작은 기본 설정 파일을 열 때만 허용한다. 서버는 항상
     # 기본 설정 파일로 뜨므로, 다른 파일을 고치다 실수로
@@ -714,6 +718,9 @@ class Controller(QObject):
         # 서버 상태 스트림 워커(주소/키가 같으면 다시 만들지 않는다).
         self._streams: list[SseWorker] = []
         self._stream_keys: dict[str, tuple] = {}  # 경로 -> (host, port, key)
+        # 벤치마크 워커(한 번에 하나만 실행한다).
+        self._bench_worker: BenchWorker | None = None
+        self._bench_busy = False
 
     # -- 내부 ---------------------------------------------------------------
     def _submit(self, kind, fn, done_signal, *args):
@@ -806,6 +813,16 @@ class Controller(QObject):
         self._server_busy = False
         self._version_busy = False
         self._health_busy = False
+        # 실행 중인 벤치마크가 있으면 프로세스를 죽이고 끝날 때까지 기다린다.
+        if self._bench_worker is not None:
+            try:
+                self._bench_worker.cancel()
+                if self._bench_worker.isRunning():
+                    self._bench_worker.wait(5000)
+            except RuntimeError:
+                pass
+            self._bench_worker = None
+        self._bench_busy = False
         self.stop_streams()
 
     # -- 서버 상태 스트림(뷰가 호출) ------------------------------------------
@@ -1037,3 +1054,55 @@ class Controller(QObject):
         self.busy_changed.emit(False)
         self.server_stopped.emit({"status": "cancelled",
                                   "detail": "강제 종료가 취소되었습니다."})
+
+    # -- 벤치마크(기능 4, 뷰가 호출) ------------------------------------------
+    def run_bench(self, model: str, community: bool = False, submitter: str = "",
+                  community_dir_path: str | None = None,
+                  host: str | None = None, port: int | None = None) -> bool:
+        """basalt-bench를 워커에서 실행한다(진행 줄은 bench_line, 결과는 bench_result)."""
+        if self._bench_busy:
+            self.error.emit(("bench", "이미 벤치마크가 실행 중입니다."))
+            return False
+        # host/port는 서버 점유 검사용. 지정이 없으면 마지막으로 확인한 주소를 쓴다.
+        host = self._last_host if host is None else str(host)
+        port = self._last_port if port is None else int(port)
+        try:
+            cmd = bench.build_command(model, community, submitter,
+                                      community_dir_path)
+        except ValueError as e:
+            self.error.emit(("bench", str(e)))
+            return False
+        self._bench_busy = True
+        self._bench_worker = BenchWorker(cmd, model, community, submitter,
+                                         host, port, parent=self)
+        self._bench_worker.line.connect(self.bench_line)
+        self._bench_worker.result.connect(self._on_bench_result)
+        self._bench_worker.failed.connect(self._on_bench_failed)
+        self._bench_worker.finished.connect(self._on_bench_finished)
+        self._bench_worker.start()
+        return True
+
+    def cancel_bench(self) -> bool:
+        """실행 중인 벤치를 중단시킨다(워커가 프로세스를 죽이고 실패로 보고한다)."""
+        if not self._bench_busy or self._bench_worker is None:
+            return False
+        self._bench_worker.cancel()
+        return True
+
+    def bench_busy(self) -> bool:
+        return self._bench_busy
+
+    def _on_bench_result(self, entry: dict):
+        self._bench_release()
+        self.bench_result.emit(entry)
+
+    def _on_bench_failed(self, message: str):
+        self._bench_release()
+        self.error.emit(("bench", str(message)))
+
+    def _on_bench_finished(self):
+        self._bench_release()
+
+    def _bench_release(self):
+        self._bench_busy = False
+        self._bench_worker = None

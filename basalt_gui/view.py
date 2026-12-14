@@ -1,6 +1,6 @@
 """Basalt 설정 도우미 - PySide6 뷰 + 앱 시작점.
 
-초보자용: 모든 항목에 한글 설명(라벨에 마우스를 올리면)과 이 기계에서 검증된 추천값 버튼.
+초보자용: 모든 항목에 한글 설명(라벨에 마우스를 올리면)과 하드웨어에 맞는 추천값 버튼.
 저장은 항상 백업 후 BOM 없는 UTF-8로(엔진이 BOM을 거부하는 문제 방지).
 백업 목록 같은 디스크 I/O는 컨트롤러 Signal로 받고, 폼 값 계산만 모델 순수 함수를 쓴다.
 """
@@ -43,6 +43,7 @@ from . import config_io
 from .controller import Controller
 from .status_panel import StatusPanelMixin
 from .pricing_dialog import PricingMixin
+from .bench_panel import BenchPanelMixin
 from .ui_widgets import _set_button_icon
 from .ui_styles import STYLESHEET
 from .window_state import (
@@ -54,14 +55,21 @@ from .fields import FIELDS, MODEL_PATH, PROFILE_PATH, SECTIONS, Field, _field_to
 
 POLL_INTERVAL_MS = 2000              # 시작 후 헬스 폴링 간격
 POLL_MAX_TICKS = 45                  # 2초 × 45 = 90초
+# MACHINE_OPTIMAL 벤치마크를 측정한 기준 PC 사양(추천 문구에 표시한다).
+REFERENCE_SPEC_TEXT = "Ryzen 5 9600X · RTX 5060 8GB · RAM 32GB"
 
-class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
+class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, QMainWindow):
     def __init__(self, controller: Controller, path: str):
         super().__init__()
         self.ctrl = controller
         self.path = path
         self.cfg: dict = {}
         self.inputs: dict[tuple, QWidget] = {}
+        self._field_labels: dict[tuple, QLabel] = {}
+        try:
+            self._hardware: dict = config_io.detect_hardware()
+        except Exception:  # noqa: BLE001 - 감지 실패 시 보수적으로 기준 PC가 아닌 것으로 본다
+            self._hardware = {}
         # 로드 성공 전까지는 저장을 막는다(실패한 설정으로 덮어쓰기 방지).
         self.load_ok = False
         self._last_good_path = path
@@ -134,6 +142,7 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
         tabs = QTabWidget()
         tabs.addTab(central, "설정")
         tabs.addTab(self._build_status_tab(), "서버 상태")
+        tabs.addTab(self._build_bench_tab(), "벤치마크")
         # 탭2가 숨겨질 때는 무거운 표 갱신을 건너뛴다(라벨만 갱신).
         tabs.currentChanged.connect(self._on_main_tab_changed)
         self.tabs = tabs
@@ -181,10 +190,20 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
         banner_card.setObjectName("bannerCard")
         banner_row = QHBoxLayout(banner_card)
         banner_row.setContentsMargins(12, 5, 12, 5)
-        banner = QLabel(
-            "체크(✓) 추천 버튼은 이 컴퓨터에서 검증된 값을 넣습니다. "
-            "저장 후 서버를 다시 시작해야 적용됩니다. "
-            "항목에 마우스를 올리면 설명을 볼 수 있어요.")
+        if self._is_reference_machine():
+            banner_text = (
+                f"체크(✓) 추천 버튼은 내 컴퓨터 사양({REFERENCE_SPEC_TEXT})에서 "
+                "측정한 벤치마크 추천값을 넣습니다. "
+                "저장 후 서버를 다시 시작해야 적용됩니다. "
+                "항목에 마우스를 올리면 설명을 볼 수 있어요.")
+        else:
+            banner_text = (
+                "체크(✓) 추천 버튼은 공식 기본값과 안전한 값만 제공합니다. "
+                f"기준 사양({REFERENCE_SPEC_TEXT})에서 측정한 벤치마크 추천값은 "
+                "다른 컴퓨터에서 사용하지 않습니다. "
+                "저장 후 서버를 다시 시작해야 적용됩니다. "
+                "항목에 마우스를 올리면 설명을 볼 수 있어요.")
+        banner = QLabel(banner_text)
         banner.setWordWrap(True)
         banner_row.addWidget(banner)
         outer.addWidget(banner_card)
@@ -226,7 +245,9 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
         preset_label = QLabel("빠른 설정")
         preset_label.setMinimumWidth(64)
         preset_row.addWidget(preset_label)
-        for name, key in (("이 기기 최적(현재)", "opt"), ("메모리 여유 우선", "lean")):
+        opt_name = (f"이 PC 최적 ({REFERENCE_SPEC_TEXT})"
+                    if self._is_reference_machine() else "공식 기본값")
+        for name, key in ((opt_name, "opt"), ("메모리 여유 우선", "lean")):
             btn = QPushButton(name)
             btn.setProperty("flat", "true")
             btn.clicked.connect(partial(self._apply_preset, key))
@@ -250,6 +271,7 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
             label.setToolTip(_field_tooltip(f))
             w = self._make_input(f)
             w.setToolTip(_field_tooltip(f))
+            self._watch_field_changes(w)
             self.inputs[f.path] = w
             if f.kind == "check":
                 w.setText(f.label)
@@ -257,6 +279,7 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
                 conn_row.addWidget(w)
             else:
                 conn_row.addWidget(label)
+                self._field_labels[f.path] = label
                 if f.path == ("server", "host"):
                     w.setFixedWidth(160)
                 elif f.path == ("server", "port"):
@@ -332,10 +355,12 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
                 label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 label.setToolTip(_field_tooltip(f))
                 grid.addWidget(label, r, 0)
+                self._field_labels[f.path] = label
                 w = self._make_input(f)
                 # 같은 패널의 모든 항목이 같은 입력 폭을 쓰고 버튼 오른쪽 끝도 맞춘다.
                 w.setMinimumWidth(170)
                 w.setToolTip(_field_tooltip(f))
+                self._watch_field_changes(w)
                 grid.addWidget(w, r, 1)
                 if f.path == MODEL_PATH:
                     # 모델 파일은 드롭다운 입력칸 하나만 두고, 그 옆에서 바로 찾아본다.
@@ -443,16 +468,50 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
         w.setAccessibleName(f.label)
         return w
 
+    def _watch_field_changes(self, w: QWidget):
+        """입력 위젯의 값이 바뀔 때마다 변경 표시(changed 속성)를 갱신한다."""
+        if isinstance(w, QLineEdit):
+            w.textChanged.connect(self._refresh_field_marks)
+        elif isinstance(w, QComboBox):
+            w.currentIndexChanged.connect(self._refresh_field_marks)
+        elif isinstance(w, QCheckBox):
+            w.toggled.connect(self._refresh_field_marks)
+        elif isinstance(w, (QDoubleSpinBox, QSpinBox)):
+            w.valueChanged.connect(self._refresh_field_marks)
+        w.setProperty("changed", "false")
+        return w
+
+    def _is_reference_machine(self) -> bool:
+        """MACHINE_OPTIMAL을 측정한 기준 PC로 감지됐는지."""
+        return bool((getattr(self, "_hardware", {}) or {}).get("is_reference"))
+
+    def _recommended_value(self, f: Field):
+        """이 컴퓨터에서 권할 추천값. 기준 PC가 아니면 공식 기본값만 돌려준다."""
+        if f.rec is None:
+            return None
+        if self._is_reference_machine():
+            return f.rec
+        return config_io.UNIVERSAL_RECOMMENDATIONS.get(f.path)
+
     def _make_rec_button(self, f: Field):
         rec = QPushButton("추천")
         rec.setFixedSize(58, 30)
         rec.setProperty("recommend", "true")
-        rec_tip = (f"이 컴퓨터에서 검증된 값: {f.rec}" if f.rec is not None
-                   else "추천값 없음")
+        rec_value = self._recommended_value(f)
+        if rec_value is not None:
+            rec_tip = (f"내 컴퓨터 사양({REFERENCE_SPEC_TEXT})에서 측정한 "
+                       f"벤치마크 추천값: {rec_value}"
+                       if self._is_reference_machine()
+                       else f"기본 추천값: {rec_value}")
+        elif not self._is_reference_machine() and f.rec is not None:
+            rec_tip = (f"기준 사양({REFERENCE_SPEC_TEXT})에서 측정한 벤치마크 "
+                       "추천이라 이 컴퓨터에서는 사용하지 않습니다")
+        else:
+            rec_tip = "추천값 없음"
         rec.setToolTip(f"{_field_tooltip(f)}\n{rec_tip}")
         _set_button_icon(rec, QStyle.StandardPixmap.SP_DialogApplyButton,
                          f"{f.label} 추천값 적용")
-        rec.setEnabled(f.rec is not None)
+        rec.setEnabled(rec_value is not None)
         rec.clicked.connect(partial(self._apply_recommend, f))
         self.rec_btns.append((rec, f))
         return rec
@@ -620,6 +679,9 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
         self.ctrl.pricing_saved.connect(self._on_pricing_saved)
         self.ctrl.totals_reset.connect(self._on_totals_reset)
         self.ctrl.stream_status.connect(self._on_stream_status)
+        # 벤치마크(기능 4): 진행 줄과 결과 한 건은 탭 안에서 바로 처리한다.
+        self.ctrl.bench_line.connect(self._on_bench_line)
+        self.ctrl.bench_result.connect(self._on_bench_result)
 
     def _start_status_streams(self, host: str, port: int):
         """로드/확인으로 확정된 주소로 스트림 워커를 띄운다(주소가 같으면 유지)."""
@@ -654,7 +716,9 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
             v = config_io.get_path(self.cfg, f.path)
             self._set_widget(w, f, v)
         self._sync_model_combo(model_packs)
+        self._sync_bench_models(model_packs)
         self._sync_profile_combo(profiles)
+        self._refresh_field_marks()
         if self.bom_label is not None:
             self.bom_label.setVisible(had_bom)
         self._refresh_backups(backups)
@@ -794,24 +858,43 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
 
     # -- 동작 ----------------------------------------------------------------
     def _apply_recommend(self, f: Field):
-        self._set_widget(self.inputs[f.path], f, f.rec)
-        if f.rec is not None:
-            self.statusBar().showMessage(f"{f.label} ← 추천값 {f.rec}", 3000)
+        value = self._recommended_value(f)
+        if value is None:
+            return
+        self._set_widget(self.inputs[f.path], f, value)
+        self.statusBar().showMessage(f"{f.label} ← 추천값 {value}", 3000)
 
     def _apply_preset(self, which: str):
-        src = config_io.MACHINE_OPTIMAL if which == "opt" else config_io.MEMORY_LEAN
+        if which == "opt":
+            if self._is_reference_machine():
+                src = config_io.MACHINE_OPTIMAL
+                name = f"이 PC 최적 ({REFERENCE_SPEC_TEXT})"
+            else:
+                src = config_io.UNIVERSAL_RECOMMENDATIONS
+                name = "공식 기본값"
+        elif self._is_reference_machine():
+            src = config_io.MEMORY_LEAN
+            name = "메모리 여유 우선"
+        else:
+            # 크기(메모리 예산 등)는 컴퓨터마다 달라 함부로 넣지 않는다.
+            src = {
+                ("models", 0, "kv"): "nvfp4",
+                ("models", 0, "fit-max-tokens"): True,
+                ("models", 0, "vision"): "off",
+                ("models", 0, "max-running"): 1,
+            }
+            name = "메모리 여유 우선"
         for f in FIELDS:
             if f.path in src:
                 self._set_widget(self.inputs[f.path], f, src[f.path])
-        name = "이 기기 최적(현재)" if which == "opt" else "메모리 여유 우선"
         self.statusBar().showMessage(f"프리셋 적용: {name} (저장은 아직 안 됨)", 5000)
 
     def _update_button_states(self):
         enabled = self.load_ok and not self._busy_ui
         for btn in self.preset_btns:
             btn.setEnabled(enabled)
-        for btn, _ in self.rec_btns:
-            btn.setEnabled(enabled)
+        for btn, field in self.rec_btns:
+            btn.setEnabled(enabled and self._recommended_value(field) is not None)
         self.save_btn.setEnabled(enabled)
         self.restore_btn.setEnabled(enabled and bool(self._orig_paths))
         # 서버 버튼: 꺼졌을 때만 시작, 응답 중(ok/http-*/stalled)일 때는 끄기만 활성.
@@ -1113,20 +1196,39 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
             return
         self._accept_close(event)
 
+    def _field_is_changed(self, f: Field) -> bool:
+        """필드값이 마지막으로 불러온/저장한 값과 다른지."""
+        if f.path not in self.inputs:
+            return False
+        val = self._value(f.path)
+        neutral = {"int": 0, "float": 0.0, "check": False, "line": "", "combo": ""}
+        # _gather에서 파일에 쓰지 않는 '원래 없던 중립값'은 변경으로 세지 않는다.
+        if f.path not in self._orig_paths and val == neutral.get(f.kind):
+            return False
+        return config_io.get_path(self.cfg, f.path) != val
+
+    def _refresh_field_marks(self, *_args):
+        """바뀐 필드에만 changed 속성을 켜서 색으로 표시한다."""
+        def _apply_mark(widget, desired):
+            if widget is not None and widget.property("changed") != desired:
+                widget.setProperty("changed", desired)
+                widget.style().unpolish(widget)
+                widget.style().polish(widget)
+                widget.update()
+
+        labels = getattr(self, "_field_labels", {}) or {}
+        for f in FIELDS:
+            desired = "true" if self._field_is_changed(f) else "false"
+            _apply_mark(self.inputs.get(f.path), desired)
+            _apply_mark(labels.get(f.path), desired)
+
     def _check_dirty(self) -> list[str]:
         """현재 화면과 self.cfg 사이의 실제 저장 대상 변경 사항을 반환한다."""
         lines = []
-        neutral = {"int": 0, "float": 0.0, "check": False, "line": "", "combo": ""}
         for f in FIELDS:
-            if f.path not in self.inputs:
-                continue
-            val = self._value(f.path)
-            # _gather에서 파일에 쓰지 않는 '원래 없던 중립값'은 변경으로 세지 않는다.
-            if f.path not in self._orig_paths and val == neutral.get(f.kind):
-                continue
-            before = config_io.get_path(self.cfg, f.path)
-            if before != val:
-                lines.append(f"{f.path[-1]}: {before} → {val}")
+            if self._field_is_changed(f):
+                before = config_io.get_path(self.cfg, f.path)
+                lines.append(f"{f.path[-1]}: {before} → {self._value(f.path)}")
         return lines
 
     def _on_save(self):
@@ -1192,6 +1294,7 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
             self.statusBar().showMessage(
                 f"저장 완료 - 서버를 재시작해야 적용됩니다. 백업: {Path(backup).name if backup else '없음(새 파일)'}",
                 10000)
+        self._refresh_field_marks()
         close_after_save = self._close_after_save
         self._close_after_save = False
         if close_after_save:
@@ -1261,6 +1364,10 @@ class MainWindow(PricingMixin, StatusPanelMixin, QMainWindow):
         else:
             kind, msg = "unknown", str(kind_msg)
         self.statusBar().showMessage(f"오류: {msg}", 10000)
+        if kind == "bench":
+            # 벤치마크 실패/거부(서버 실행 중 등): 탭 안 요약 라벨에 인라인으로 보인다.
+            self._on_bench_failed(msg)
+            return
         if kind in ("start", "stop"):
             # 서버 시작/끄기 실패: 진행 표시를 풀고 모달로 알린다.
             self._server_op = None

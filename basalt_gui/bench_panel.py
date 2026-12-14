@@ -1,0 +1,355 @@
+"""Basalt 설정 도우미 - 벤치마크 탭(기능 4) UI 믹스인.
+
+MainWindow에 믹스인으로 섞인다. 위젯/상태(self.xxx)와 컨트롤러(self.ctrl)는
+MainWindow가 들고 있으며, 이 모듈의 메서드는 self를 통해 접근한다.
+모델 목록은 설정 탭과 공유한다(models/ 팩 목록을 받아 콤보를 채운다).
+"""
+
+from __future__ import annotations
+
+import os
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QStyle,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import bench
+from .formatters import _fmt_num
+from .ui_widgets import _bold_header, _set_button_icon
+
+# 원시 로그 창에 유지하는 최대 줄 수(오래된 줄은 버린다).
+_LOG_KEEP = 400
+
+
+class BenchPanelMixin:
+    # -- 벤치마크 탭(기능 4) -----------------------------------------------
+    def _build_bench_tab(self) -> QWidget:
+        """탭3 '벤치마크': 모델 팩을 골라 basalt-bench을 돌리고 결과를 눈으로 확인한다."""
+        page = QWidget()
+        col = QVBoxLayout(page)
+        col.setContentsMargins(10, 10, 10, 10)
+        col.setSpacing(8)
+
+        # 1) 측정 대상: 모델 팩 + 커뮤니티 제출 모드.
+        box = QGroupBox("측정 대상")
+        form = QVBoxLayout(box)
+        form.setContentsMargins(10, 6, 10, 10)
+        form.setSpacing(6)
+
+        row = QHBoxLayout()
+        row.addWidget(QLabel("모델 팩:"))
+        self.bench_model_combo = QComboBox()
+        self.bench_model_combo.setEditable(True)
+        self.bench_model_combo.setToolTip(
+            "models 폴더에서 찾은 .basalt 팩이 채워집니다.\n"
+            "목록에 없으면 '찾아보기'로 파일을 직접 고르세요.")
+        self.bench_model_combo.setAccessibleName("측정할 모델 팩")
+        row.addWidget(self.bench_model_combo, 1)
+        browse_btn = QPushButton()
+        browse_btn.setProperty("flat", "true")
+        browse_btn.setToolTip("모델 팩 파일(.basalt)을 직접 선택합니다.")
+        _set_button_icon(browse_btn, QStyle.StandardPixmap.SP_DirOpenIcon,
+                         "모델 팩 찾아보기", icon_only=True)
+        browse_btn.clicked.connect(self._on_bench_browse_model)
+        row.addWidget(browse_btn)
+        form.addLayout(row)
+
+        comm = QHBoxLayout()
+        check = QCheckBox("커뮤니티 제출 모드")
+        check.setToolTip(
+            "공개 커뮤니티 표와 같은 조건(community-1 프리셋)으로 측정합니다.\n"
+            "결과 파일을 PR로 올려 다른 사람 측정과 비교할 수 있습니다.")
+        check.toggled.connect(self._on_bench_community_toggled)
+        self.bench_community_check = check
+        comm.addWidget(check)
+        comm.addWidget(QLabel("submitter:"))
+        self.bench_submitter_edit = QLineEdit()
+        self.bench_submitter_edit.setPlaceholderText("표시할 이름(공백 없이, 40자 이하)")
+        self.bench_submitter_edit.setEnabled(False)
+        self.bench_submitter_edit.setToolTip(
+            "커뮤니티 표에 표시될 이름입니다. 검증은 하지 않습니다.")
+        comm.addWidget(self.bench_submitter_edit, 1)
+        form.addLayout(comm)
+
+        self.bench_hint_label = QLabel(
+            "측정 전 서버를 끄세요. 엔진을 여러 번 새로 켜며 측정하므로 수 분 걸릴 수 있습니다.")
+        self.bench_hint_label.setProperty("hint", "true")
+        self.bench_hint_label.setWordWrap(True)
+        form.addWidget(self.bench_hint_label)
+        col.addWidget(box)
+
+        # 2) 실행/취소 + 상태.
+        act = QHBoxLayout()
+        self.bench_run_btn = QPushButton("벤치마크 실행")
+        self.bench_run_btn.setToolTip(
+            "basalt-bench을 실행합니다. 서버가 켜져 있으면 거부합니다.")
+        _set_button_icon(self.bench_run_btn, QStyle.StandardPixmap.SP_MediaPlay,
+                         "벤치마크 실행")
+        self.bench_run_btn.clicked.connect(self._on_bench_run_clicked)
+        act.addWidget(self.bench_run_btn)
+        self.bench_cancel_btn = QPushButton("취소")
+        self.bench_cancel_btn.setProperty("flat", "true")
+        self.bench_cancel_btn.setEnabled(False)
+        self.bench_cancel_btn.setToolTip("실행 중인 측정을 중단합니다.")
+        _set_button_icon(self.bench_cancel_btn,
+                         QStyle.StandardPixmap.SP_DialogCancelButton, "측정 취소")
+        self.bench_cancel_btn.clicked.connect(self._on_bench_cancel_clicked)
+        act.addWidget(self.bench_cancel_btn)
+        self.bench_status_label = QLabel("대기 중")
+        self.bench_status_label.setProperty("strong", "true")
+        self.bench_status_label.setAccessibleName("벤치마크 상태")
+        act.addWidget(self.bench_status_label, 1)
+        col.addLayout(act)
+
+        # 3) 결과 표.
+        res_box = QGroupBox("측정 결과")
+        res_col = QVBoxLayout(res_box)
+        res_col.setContentsMargins(6, 6, 6, 6)
+        self.bench_table = QTableWidget(0, 4)
+        self.bench_table.setHorizontalHeaderLabels(
+            ["측정", "속도(tok/s)", "수락율(%)", "드래프트 길이"])
+        self.bench_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.bench_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self.bench_table.setAlternatingRowColors(True)
+        self.bench_table.verticalHeader().setVisible(False)
+        _bold = self.bench_table.horizontalHeader()
+        _bold.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        _bold_header(_bold)
+        res_col.addWidget(self.bench_table)
+        self.bench_summary_label = QLabel("아직 측정하지 않았습니다.")
+        self.bench_summary_label.setProperty("hint", "true")
+        self.bench_summary_label.setWordWrap(True)
+        res_col.addWidget(self.bench_summary_label)
+        col.addWidget(res_box, 3)
+
+        # 4) 원시 로그.
+        log_box = QGroupBox("원시 로그")
+        log_col = QVBoxLayout(log_box)
+        log_col.setContentsMargins(6, 6, 6, 6)
+        self.bench_log = QPlainTextEdit()
+        self.bench_log.setReadOnly(True)
+        self.bench_log.setToolTip("벤치마크 진행이 한 줄씩 표시됩니다.")
+        self.bench_log.setAccessibleName("벤치마크 원시 로그")
+        log_col.addWidget(self.bench_log)
+        col.addWidget(log_box, 2)
+
+        # 5) 이전 측정 이력.
+        hist = QHBoxLayout()
+        hist.addWidget(QLabel("이전 측정:"))
+        self.bench_history_combo = QComboBox()
+        self.bench_history_combo.setToolTip("최근 20건이 저장됩니다.\n"
+                                            "고르면 그때의 결과와 로그를 다시 보여줍니다.")
+        self.bench_history_combo.setAccessibleName("이전 측정 이력")
+        self.bench_history_combo.currentIndexChanged.connect(
+            self._on_bench_history_changed)
+        hist.addWidget(self.bench_history_combo, 1)
+        open_dir_btn = QPushButton()
+        open_dir_btn.setProperty("flat", "true")
+        open_dir_btn.setToolTip("측정 로그가 모인 폴더를 엽니다.")
+        _set_button_icon(open_dir_btn, QStyle.StandardPixmap.SP_DirIcon,
+                         "측정 로그 폴더 열기", icon_only=True)
+        open_dir_btn.clicked.connect(self._on_bench_open_dir)
+        hist.addWidget(open_dir_btn)
+        col.addLayout(hist)
+
+        self._refresh_bench_history()
+        return page
+
+    # -- 벤치마크 탭: 상태/동작 ---------------------------------------------
+    def _on_bench_community_toggled(self, checked: bool):
+        """커뮤니티 모드를 켜면 submitter 입력을 연다."""
+        self.bench_submitter_edit.setEnabled(bool(checked))
+        if checked and not self.bench_submitter_edit.text().strip():
+            # 처음 켘 때 빈칸이면 포커스를 줘 빠뜨리지 않게 한다.
+            self.bench_submitter_edit.setFocus()
+
+    def _on_bench_browse_model(self):
+        start = os.path.dirname(str(self.bench_model_combo.currentText() or "")) or ""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "모델 팩 선택", start, "Basalt 팩 (*.basalt);;모든 파일 (*.*)")
+        if path:
+            self._bench_set_model(path)
+
+    def _bench_set_model(self, path: str):
+        """모델 콤보에 파일을 넣는다(목록에 없으면 항목을 하나 추가)."""
+        combo = self.bench_model_combo
+        idx = combo.findText(path)
+        if idx < 0:
+            combo.addItem(path)
+            idx = combo.count() - 1
+        combo.setCurrentIndex(idx)
+
+    def _sync_bench_models(self, packs: list[str]):
+        """설정 로드에서 발견한 모델 팩 목록으로 콤보를 채운다(현재 선택은 유지)."""
+        combo = self.bench_model_combo
+        keep = combo.currentText()
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItems([str(p) for p in (packs or [])])
+        if keep and (combo.findText(keep) < 0):
+            combo.addItem(keep)
+        if keep:
+            combo.setCurrentText(keep)
+        combo.blockSignals(False)
+
+    def _on_bench_run_clicked(self):
+        model = self.bench_model_combo.currentText().strip()
+        community = bool(self.bench_community_check.isChecked())
+        submitter = self.bench_submitter_edit.text().strip()
+        host = getattr(self, "_server_host", None) or "127.0.0.1"
+        port = getattr(self, "_server_port", 8080)
+        # 커뮤니티 모드에서는 행 파일을 쓸 폴더를 붙인다(설치 폴더에 community가 있을 때).
+        community_dir = None
+        if community:
+            target = bench.community_dir()
+            community_dir = str(target) if target else None
+        self._bench_log_reset()
+        ok = self.ctrl.run_bench(model, community, submitter,
+                                 community_dir, host, port)
+        if ok:
+            self.bench_run_btn.setEnabled(False)
+            self.bench_cancel_btn.setEnabled(True)
+            self.bench_status_label.setText("측정 중…")
+            self.bench_status_label.setText("측정 중… (엔진을 띄우는 데 시간이 걸립니다)")
+
+    def _on_bench_cancel_clicked(self):
+        if self.ctrl.cancel_bench():
+            self.bench_status_label.setText("취소 중…")
+
+    def _bench_log_reset(self):
+        self.bench_log.clear()
+        self._bench_lines: list[str] = []
+
+    def _on_bench_line(self, line: str):
+        # 파이썬 쪽 버퍼로 오래된 줄을 버리고 다시 채워 창이 무한히 커지지 않게 한다.
+        self._bench_lines.append(line)
+        if len(self._bench_lines) > _LOG_KEEP:
+            del self._bench_lines[:len(self._bench_lines) - _LOG_KEEP]
+            self.bench_log.setPlainText("\n".join(self._bench_lines))
+        else:
+            self.bench_log.appendPlainText(line)
+        bar = self.bench_log.verticalScrollBar()
+        bar.setValue(bar.maximum())
+
+    def _on_bench_result(self, entry: dict):
+        self.bench_run_btn.setEnabled(True)
+        self.bench_cancel_btn.setEnabled(False)
+        self._bench_fill_table(entry)
+        summary = entry.get("summary") or ""
+        took = entry.get("elapsed_text") or ""
+        parts = []
+        if summary:
+            parts.append(summary)
+        if took:
+            parts.append(f"소요 {took}")
+        row_file = entry.get("row_file") or ""
+        if entry.get("community_row") is None and row_file:
+            parts.append(f"행 파일: {row_file}")
+        elif entry.get("community_row") is not None:
+            data = entry["community_row"]
+            parts.append(f"커뮤니티 행 기록: decode {data.get('decode_tps')} t/s"
+                         f" (파일: {row_file})")
+        code = int(entry.get("exit_code") or 0)
+        if code != 0:
+            parts.append(f"종료 코드 {code} — 엔진 출력을 확인하세요")
+        self.bench_summary_label.setText(" · ".join(parts) or "측정 완료")
+        self.bench_status_label.setText(
+            "측정 완료" if code == 0 else f"측정 완료(종료 코드 {code})")
+        # 이력에 넣고 콤보를 최신으로 맞춘다.
+        try:
+            history = bench.append_history(entry)
+        except OSError as e:
+            self.bench_status_label.setText(f"이력 저장 실패: {e}")
+            return
+        self._refresh_bench_history(select_latest=True)
+
+    def _on_bench_failed(self, message: str):
+        # 워커 실패는 error 시그널을 거쳐 여기로 온다(인라인 표시가 친절하다).
+        self.bench_run_btn.setEnabled(True)
+        self.bench_cancel_btn.setEnabled(False)
+        self.bench_status_label.setText("실패/거부")
+        self.bench_summary_label.setText(str(message))
+        self.bench_summary_label.setProperty("error", "true")
+        self.bench_summary_label.style().unpolish(self.bench_summary_label)
+        self.bench_summary_label.style().polish(self.bench_summary_label)
+        self.bench_summary_label.setToolTip(str(message))
+
+    def _on_bench_error(self, message: str):
+        # 컨트롤러의 error 시그널(kind="bench")을 함께 받아 같은 자리에 표시한다.
+        self._on_bench_failed(message)
+
+    def _bench_fill_table(self, entry: dict):
+        self.bench_table.setRowCount(0)
+        for r in entry.get("rows", []):
+            row = self.bench_table.rowCount()
+            self.bench_table.insertRow(row)
+            cells = [
+                str(r.get("label") or r.get("name") or ""),
+                _fmt_num(r.get("tps")),
+                "-" if r.get("accept") is None else f"{r['accept']:.1f}",
+                "-" if r.get("draft") is None else f"{r['draft']:.2f}",
+            ]
+            for c, text in enumerate(cells):
+                item = QTableWidgetItem(text)
+                if c > 0:
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight
+                                          | Qt.AlignmentFlag.AlignVCenter)
+                self.bench_table.setItem(row, c, item)
+
+    def _refresh_bench_history(self, select_latest: bool = False):
+        try:
+            history = bench.load_history()
+        except OSError:
+            history = []
+        self.bench_history_combo.blockSignals(True)
+        self.bench_history_combo.clear()
+        for entry in history:
+            self.bench_history_combo.addItem(bench.format_entry_label(entry), entry)
+        self.bench_history_combo.blockSignals(False)
+        if select_latest and history:
+            self.bench_history_combo.setCurrentIndex(0)
+
+    def _on_bench_history_changed(self, index: int):
+        if index < 0:
+            return
+        entry = self.bench_history_combo.itemData(index)
+        if not isinstance(entry, dict):
+            return
+        self._bench_fill_table(entry)
+        summary = entry.get("summary") or ""
+        took = entry.get("elapsed_text") or ""
+        text = " · ".join(x for x in (summary, f"소요 {took}" if took else "") if x)
+        self.bench_summary_label.setText(text or "이전 측정")
+        log_path = entry.get("log_path") or ""
+        if log_path:
+            try:
+                with open(log_path, encoding="utf-8", errors="replace") as f:
+                    body = f.read()
+            except OSError:
+                self.bench_log.setPlainText("(로그 파일을 읽을 수 없습니다)")
+            else:
+                self.bench_log.setPlainText(body)
+                bar = self.bench_log.verticalScrollBar()
+                bar.setValue(bar.maximum())
+        else:
+            self.bench_log.clear()
+        self.bench_status_label.setText("이전 측정 보는 중")
+
+    def _on_bench_open_dir(self):
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(bench.logs_dir())))

@@ -1,0 +1,189 @@
+"""bench.py(벤치마크 로직 레이어) 단위 테스트.
+
+Qt 없이 순수 함수만 검증한다. 이력/로그는 APPDATA를 임시 폴더로 돌려 쓴다.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+
+import pytest
+
+from basalt_gui import bench
+
+
+# -- 표 붙여넣기용 출력 예시(엔진 출력과 같은 형태) ---------------------------
+SAMPLE_OUTPUT = """\
+basalt-bench: starting C:\\basalt\\bin\\basalt.exe (log: ...)
+basalt-bench: loading 19.6 GiB
+basalt-bench: engine ready in 13 s
+  run 1 conv    90.2 tok/s, 948 tokens
+  run 1 struct  236.0 tok/s, 7230 tokens
+  run 1 prose   77.3 tok/s, 1200 tokens
+basalt-bench  build fc721dec25  power limit 145 W
+
+| test      |  t/s | accept % | draft len |
+| --------- | ---: | -------: | --------: |
+| pp16384   | 7260 |        - |         - |
+| pp65536   | 7330 |        - |         - |
+| tg conv   |   90 |     68.0 |      2.29 |
+| tg struct |  236 |     94.1 |      6.76 |
+| tg prose  |   77 |     62.8 |      1.46 |
+
+hardware (measured before the engine starts)
+  CPU   AMD Ryzen 5 9600, 6 cores
+community-1: prefill 16K 6957.0 t/s (2.4 s), prefill 64K 7330.2 t/s (9.1 s),
+decode 165.5 t/s (9378 tokens in 56.7 s), each measured cold
+"""
+
+SAMPLE_COMMUNITY = SAMPLE_OUTPUT + """
+COMMUNITY ROW:
+{
+  "submitter": "Donian-kor",
+  "decode_tps": 165.5,
+  "prefill_16k_tps": 6957.0
+}
+basalt-bench: review the file
+"""
+
+
+@pytest.fixture
+def tmp_appdata(tmp_path, monkeypatch):
+    """이력/로그가 임시 폴더에 쌓이도록 APPDATA를 돌려준다."""
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    return tmp_path
+
+
+def _entry(model: str, tps: float, ts: str) -> dict:
+    return {"ts": ts, "model": model, "rows": [{"label": "decode conv", "tps": tps}],
+            "community": False, "submitter": "", "summary": "", "log_path": ""}
+
+
+# -- build_command -----------------------------------------------------------
+def test_build_command_basic(tmp_path):
+    pack = tmp_path / "m.basalt"
+    pack.write_bytes(b"x")
+    cmd = bench.build_command(str(pack), False, "")
+    assert cmd[0].endswith("basalt-bench") or cmd[0].endswith("basalt-bench.exe")
+    assert "--model" in cmd
+    assert str(pack) in cmd
+    assert "--community" not in cmd
+
+
+def test_build_command_community_needs_submitter():
+    with pytest.raises(ValueError):
+        bench.build_command("C:/m.basalt", True, "   ")
+    with pytest.raises(ValueError):  # 공백 불가
+        bench.build_command("C:/m.basalt", True, "Don ian")
+    with pytest.raises(ValueError):  # 40자 초과
+        bench.build_command("C:/m.basalt", True, "x" * 41)
+
+
+def test_build_command_missing_model():
+    with pytest.raises(ValueError):
+        bench.build_command("", False, "")
+    with pytest.raises(ValueError):
+        bench.build_command("C:/없는파일.basalt", False, "")
+
+
+def test_build_command_community(tmp_path):
+    pack = tmp_path / "a.basalt"
+    pack.write_bytes(b"x")
+    cmd = bench.build_command(str(pack), True, "Donian-kor", "C:/docs/community")
+    assert "--community" in cmd
+    assert "--submitter" in cmd and "Donian-kor" in cmd
+    assert "--community-dir" in cmd and "C:/docs/community" in cmd
+
+
+# -- 출력 파싱 ---------------------------------------------------------------
+def test_parse_rows_and_meta():
+    parsed = bench.parse_output(SAMPLE_OUTPUT)
+    labels = [r["label"] for r in parsed["rows"]]
+    assert labels == ["prefill 16K", "prefill 64K", "decode conv",
+                      "decode struct", "decode prose"]
+    conv = parsed["rows"][2]
+    assert conv["tps"] == 90.0
+    assert conv["accept"] == 68.0
+    assert conv["draft"] == 2.29
+    # 수락율/드래프트가 없는 prefill 행은 None으로 남는다.
+    assert parsed["rows"][0]["accept"] is None
+    assert parsed["version"] == "fc721dec25"
+    assert parsed["power"] == "145W"
+    assert parsed["summary"].startswith("community-1:")
+    assert parsed["row_file"] == ""
+
+
+def test_parse_output_empty():
+    parsed = bench.parse_output("")
+    assert parsed["rows"] == []
+    assert parsed["version"] == ""
+
+
+def test_parse_community_row():
+    row = bench.parse_community_row(SAMPLE_COMMUNITY)
+    assert row is not None
+    assert row["submitter"] == "Donian-kor"
+    assert row["decode_tps"] == 165.5
+
+
+def test_parse_community_row_absent():
+    assert bench.parse_community_row(SAMPLE_OUTPUT) is None
+
+
+def test_parse_community_row_broken():
+    text = "COMMUNITY ROW:\n{\n  \"a\": \n}\n"
+    assert bench.parse_community_row(text) is None
+
+
+# -- 이력/로그 ---------------------------------------------------------------
+def test_history_limit_and_order(tmp_appdata):
+    for i in range(25):
+        bench.append_history(_entry("m.basalt", float(100 + i), f"2026-12-13T10:{i:02d}:00"))
+    history = bench.load_history()
+    assert len(history) == bench.HISTORY_LIMIT
+    # 최신이 먼저(0번).
+    assert history[0]["ts"] == "2026-12-13T10:24:00"
+
+
+def test_history_survives_reload(tmp_appdata):
+    bench.append_history(_entry("m.basalt", 165.5, "2026-12-13T10:00:00"))
+    data = json.loads(bench.history_path().read_text(encoding="utf-8"))
+    assert data[0]["model"] == "m.basalt"
+
+
+def test_load_history_empty_when_missing(tmp_appdata):
+    assert bench.load_history() == []
+
+
+def test_save_log_rotates(tmp_appdata):
+    last = None
+    for _ in range(bench.LOG_LIMIT + 3):
+        last = bench.save_log("line1\nline2")
+    logs = list(bench.logs_dir().glob("bench-*.log"))
+    assert len(logs) == bench.LOG_LIMIT
+    # 오래된 파일은 지워지고, 방금 쓴 파일은 남아 있다.
+    assert os.path.exists(last)
+
+
+def test_format_entry_label():
+    entry = _entry("Qwen4-35B-A3B-NVFP4.basalt", 167.9, "2026-12-13T17:41:49")
+    label = bench.format_entry_label(entry)
+    assert "12-13" in label
+    assert "Qwen4-35B-A3B-NVFP4.basalt" in label
+    assert "decode 168 t/s" in label
+
+
+def test_elapsed_text():
+    assert bench.elapsed_text(59) == "59초"
+    assert bench.elapsed_text(125) == "2분 5초"
+    assert bench.elapsed_text(-1) == "0초"
+
+
+def test_make_entry_and_community_row():
+    parsed = bench.parse_output(SAMPLE_COMMUNITY)
+    entry = bench.make_entry("m.basalt", True, "Donian-kor", parsed, 0, "x.log")
+    assert entry["version"] == "fc721dec25"
+    assert entry["power"] == "145W"
+    assert entry["exit_code"] == 0
+    assert entry["rows"][0]["label"] == "prefill 16K"

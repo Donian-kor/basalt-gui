@@ -1,0 +1,91 @@
+"""Basalt 설정 도우미 - 벤치마크 실행 워커(기능 4).
+
+basalt-bench를 서브프로세스로 돌려 출력을 한 줄씩 Signal로 보낸다.
+측정은 수 초~수 분 걸리므로 UI 스레드에서 직접 돌리지 않는다.
+"""
+
+from __future__ import annotations
+
+import subprocess
+
+from PySide6.QtCore import QThread, Signal
+
+from . import bench
+
+
+class BenchWorker(QThread):
+    """벤치마크 한 번을 돌리는 워커. 진행 줄 → 결과 → 완료 순서로 신호를 보낸다."""
+
+    line = Signal(str)      # 출력 한 줄(진행 표시용)
+    result = Signal(dict)   # 벤치마크 한 건({...rows, log_path, elapsed...})
+    failed = Signal(str)    # 실행 실패/거부 사유
+
+    def __init__(self, cmd: list[str], model: str, community: bool,
+                 submitter: str, host: str, port: int, parent=None):
+        super().__init__(parent)
+        self._cmd = list(cmd)
+        self._model = str(model or "")
+        self._community = bool(community)
+        self._submitter = str(submitter or "")
+        self._host = str(host)
+        self._port = int(port)
+        self._proc: subprocess.Popen | None = None
+        self._cancelled = False
+
+    def cancel(self):
+        """실행 중인 벤치를 중단시킨다(프로세스가 있으면 죽인다)."""
+        self._cancelled = True
+        proc = self._proc
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+    def run(self):
+        # 0) 서버가 떠 있으면 GPU를 혼자 쓸 수 없으므로 실행 전에 막는다.
+        try:
+            busy = bench.server_busy_reason(self._host, self._port)
+        except Exception as e:  # noqa: BLE001 - 확인 실패는 실행을 막지 않는다
+            busy = None
+            self.line.emit(f"[안내] 서버 상태 확인 실패: {e}")
+        if busy:
+            self.failed.emit(busy)
+            return
+        started = bench._stamp()
+        lines: list[str] = []
+        try:
+            self._proc = subprocess.Popen(
+                self._cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL, text=True, encoding="utf-8",
+                errors="replace", creationflags=subprocess.CREATE_NO_WINDOW
+                if hasattr(subprocess, "CREATE_NO_WINDOW") else 0)
+        except OSError as e:
+            self.failed.emit(f"벤치마크 실행 실패: {e}")
+            return
+        try:
+            assert self._proc.stdout is not None
+            for raw in self._proc.stdout:
+                line = raw.rstrip("\n")
+                lines.append(line)
+                self.line.emit(line)
+                if self._cancelled:
+                    break
+            code = self._proc.wait()
+        except Exception as e:  # noqa: BLE001 - 워커 예외로 UI가 죽지 않게
+            self.failed.emit(f"벤치마크 도중 오류: {e}")
+            return
+        elapsed = bench._stamp() - started
+        if self._cancelled:
+            self.failed.emit("벤치마크를 취소했습니다.")
+            return
+        # 1) 전체 출력 보관 + 파싱.
+        log_path = bench.save_log("\n".join(lines))
+        parsed = bench.parse_output("\n".join(lines))
+        entry = bench.make_entry(self._model, self._community, self._submitter,
+                                 parsed, int(code), log_path)
+        entry["elapsed"] = round(elapsed, 1)
+        entry["elapsed_text"] = bench.elapsed_text(elapsed)
+        # 2) 커뮤니티 모드에서는 JSON 행도 함께 건네준다(제출 파일 확인용).
+        entry["community_row"] = bench.parse_community_row("\n".join(lines))
+        self.result.emit(entry)
