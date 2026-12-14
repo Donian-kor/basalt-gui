@@ -3,7 +3,8 @@
 GPU / 호스트 / 슬롯을 '하나의 카드' 안에 섹션으로 묶고, 순서는
 슬롯(작업) → 호스트(시스템) → GPU(연산)로 정렬한다.
 - 캡션 폭을 고정해 값이 세로로 가지런히 정렬되게 한다.
-- 그래프는 같은 크기이고, 값은 그래프 안 가운데에 적는다.
+- 그래프는 섹션 높이에 맞춰 크기를 달리하고, 남는 폭은 늘려 채운다.
+- 같은 단어를 제목·힌트·값에 반복하지 않는다.
 - 상단 KPI 카드(디코드·프리필·VRAM·SSD)는 큰 숫자만 표시한다.
 - 각 섹션 내용은 왼쪽에 붙이고(stretch) 창이 넓어져도 흩어지지 않는다.
 """
@@ -17,6 +18,8 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -42,9 +45,18 @@ def _card(title: str, tooltip: str = "") -> QGroupBox:
     return box
 
 
-def _graph(tip: str, color: str, fixed_max: float | None = None) -> Sparkline:
+def _graph(tip: str, color: str, fixed_max: float | None = None,
+           width: int = GRAPH_WIDTH, height: int = GRAPH_HEIGHT,
+           flexible: bool = False) -> Sparkline:
+    """섹션 높이에 맞춘 미니 그래프. flexible이면 폭은 섹션에 맞춰 늘어난다."""
     g = Sparkline(capacity=_GRAPH_CAPACITY, fixed_max=fixed_max, color=color)
-    g.setFixedSize(GRAPH_WIDTH, GRAPH_HEIGHT)
+    if flexible:
+        g.setFixedHeight(height)
+        g.setMinimumWidth(width)
+        g.setSizePolicy(QSizePolicy.Policy.Expanding,
+                        QSizePolicy.Policy.Fixed)
+    else:
+        g.setFixedSize(width, height)
     g.setToolTip(tip)
     return g
 
@@ -105,8 +117,13 @@ def _vseparator() -> QFrame:
 
 
 def make_metric_card(title: str, tooltip: str, tone: str = "indigo",
-                     caption: str = "") -> tuple:
-    """상단 KPI 카드: 색상 액센트 + 제목 + 큰 숫자 + 짧은 설명."""
+                     caption: str = "", spark_color: str | None = None,
+                     progress: bool = False) -> tuple:
+    """상단 KPI 카드: 색상 액센트 + 제목 + 큰 숫자 + 짧은 설명.
+
+    spark_color가 있으면 숫자 아래에 미니 스파크라인을 넣고,
+    progress면 숫자 아래에 진행 바를 넣는다. (box, value, sparkline, bar) 반환.
+    """
     box = QFrame()
     box.setProperty("kpiCard", "true")
     box.setProperty("tone", tone)
@@ -137,11 +154,27 @@ def make_metric_card(title: str, tooltip: str, tone: str = "indigo",
                        | Qt.AlignmentFlag.AlignVCenter)
     value.setAccessibleName(title)
     col.addWidget(value)
+    spark = None
+    if spark_color:
+        spark = Sparkline(capacity=_GRAPH_CAPACITY, color=spark_color)
+        spark.setFixedHeight(30)
+        spark.setSizePolicy(QSizePolicy.Policy.Expanding,
+                            QSizePolicy.Policy.Fixed)
+        spark.setToolTip(tooltip)
+        col.addWidget(spark)
+    bar = None
+    if progress:
+        bar = QProgressBar()
+        bar.setRange(0, 100)
+        bar.setValue(0)
+        bar.setTextVisible(False)
+        bar.setFixedHeight(8)
+        col.addWidget(bar)
     if caption:
         caption_label = QLabel(caption)
         caption_label.setProperty("kpiCaption", "true")
         col.addWidget(caption_label)
-    return box, value
+    return box, value, spark, bar
 
 
 def make_dashboard_card() -> dict:
@@ -163,15 +196,16 @@ def make_dashboard_card() -> dict:
     slot_widget.setProperty("sectionPanel", "true")
     slot_widget.setProperty("tone", "blue")
     slot_col = QVBoxLayout(slot_widget)
-    slot_col.setContentsMargins(9, 6, 9, 7)
-    slot_col.setSpacing(5)
-    head, _ = _section_header("슬롯", "지금 처리 중인 작업", "blue")
+    slot_col.setContentsMargins(10, 7, 10, 8)
+    slot_col.setSpacing(6)
+    # 제목만 두고 힌트는 넣지 않는다(슬롯 상태는 각 슬롯 행에 표시).
+    head, _ = _section_header("슬롯", "", "blue")
     slot_col.addWidget(head)
     slot_layout = QVBoxLayout()
-    slot_layout.setSpacing(6)
+    slot_layout.setSpacing(8)
     slot_col.addLayout(slot_layout)
-    slot_col.addStretch(1)
-    top.addWidget(slot_widget)
+    # 패널이 내용보다 길게 늘어나지 않게 위쪽에 붙인다(빈 틈 방지).
+    top.addWidget(slot_widget, 1, Qt.AlignmentFlag.AlignTop)
 
     top.addWidget(_vseparator())
 
@@ -179,28 +213,45 @@ def make_dashboard_card() -> dict:
     host_widget.setProperty("sectionPanel", "true")
     host_widget.setProperty("tone", "violet")
     host_col = QVBoxLayout(host_widget)
-    host_col.setContentsMargins(9, 6, 9, 7)
+    host_col.setContentsMargins(10, 7, 10, 8)
     host_col.setSpacing(5)
-    head, host_hint = _section_header("호스트", "CPU · RAM · 디스크", "violet")
+    head, host_hint = _section_header("호스트", "장치 정보 대기 중…", "violet")
     host_col.addWidget(head)
+    # CPU·RAM 그래프와 디스크 지표를 같은 높이에 나란히 둔다.
     host_row = QHBoxLayout()
-    host_row.setSpacing(12)
-    cpu_graph = _graph("CPU 점유율 추세(%)", COLOR_GPU_UTIL, 100.0)
-    ram_graph = _graph("RAM 사용량 추세", COLOR_VRAM, 100.0)
-    host_row.addWidget(cpu_graph, alignment=Qt.AlignmentFlag.AlignVCenter)
-    host_row.addWidget(ram_graph, alignment=Qt.AlignmentFlag.AlignVCenter)
-    host_grid = QGridLayout()
-    host_grid.setHorizontalSpacing(8)
-    host_grid.setVerticalSpacing(3)
-    ram_value = _kv_row(host_grid, 0, "RAM")
-    disk_value = _kv_row(host_grid, 1, "디스크 읽기")
-    host_grid.setColumnStretch(2, 1)
-    host_row.addLayout(host_grid)
-    host_row.addStretch(1)
+    host_row.setSpacing(10)
+    cpu_graph = _graph("CPU 점유율 추세(%)", COLOR_GPU_UTIL, 100.0,
+                       width=120, height=54, flexible=True)
+    ram_graph = _graph("RAM 사용량 추세", COLOR_VRAM, 100.0,
+                       width=120, height=54, flexible=True)
+    disk_tile = QWidget()
+    disk_col = QVBoxLayout(disk_tile)
+    disk_col.setContentsMargins(0, 0, 0, 0)
+    disk_col.setSpacing(2)
+    disk_caption = QLabel("디스크 읽기")
+    disk_caption.setProperty("cardLabel", "true")
+    disk_value = _value()
+    disk_col.addWidget(disk_caption)
+    disk_col.addWidget(disk_value)
+    disk_col.addStretch(1)
+    host_row.addWidget(cpu_graph, 1)
+    host_row.addWidget(ram_graph, 1)
+    host_row.addWidget(disk_tile, 1)
     host_col.addLayout(host_row)
-    host_col.addStretch(1)
-    top.addWidget(host_widget)
-    top.addStretch(1)
+    # RAM 절대량은 그래프 아래 숫자만 표시한다(RAM 단어 반복 없음).
+    sub_row = QHBoxLayout()
+    sub_row.setSpacing(10)
+    sub_row.addWidget(QWidget(), 1)
+    ram_sub = QWidget()
+    ram_sub_lay = QHBoxLayout(ram_sub)
+    ram_sub_lay.setContentsMargins(0, 0, 0, 0)
+    ram_value = _value()
+    ram_sub_lay.addWidget(ram_value)
+    ram_sub_lay.addStretch(1)
+    sub_row.addWidget(ram_sub, 1)
+    sub_row.addWidget(QWidget(), 1)
+    host_col.addLayout(sub_row)
+    top.addWidget(host_widget, 1, Qt.AlignmentFlag.AlignTop)
     col.addLayout(top)
 
     col.addWidget(_separator())
@@ -219,13 +270,11 @@ def make_dashboard_card() -> dict:
 
 
 def make_gpu_section(name: str) -> dict:
-    """GPU 한 장: 왼쪽에 제목·숫자, 오른쪽에 그래프 2개(같은 크기)."""
-    widget = QFrame()
-    widget.setProperty("nestedCard", "true")
-    widget.setProperty("tone", "cyan")
+    """GPU 한 장: 왼쪽에 제목·숫자, 오른쪽에 그래프 2개를 섹션 폭에 맞춰 늘린다."""
+    widget = QWidget()
     row = QHBoxLayout(widget)
-    row.setContentsMargins(9, 5, 9, 6)
-    row.setSpacing(16)
+    row.setContentsMargins(0, 2, 0, 2)
+    row.setSpacing(20)
 
     info = QVBoxLayout()
     info.setSpacing(3)
@@ -250,16 +299,17 @@ def make_gpu_section(name: str) -> dict:
         "bw": _kv_row(grid, 1, "대역폭"),
         "mem": _kv_row(grid, 1, "메모", column=2),
     })
-    grid.setColumnStretch(4, 1)   # 남는 폭은 오른쪽 끝에서 흡수(칸이 벌어지지 않게)
     info.addLayout(grid)
     info.addStretch(1)
     row.addLayout(info)
 
-    cells["util_graph"] = _graph("GPU 점유율 추세(%)", COLOR_GPU_UTIL, 100.0)
-    cells["mem_graph"] = _graph("VRAM 점유 추세(%)", COLOR_GPU_MEM, 100.0)
-    row.addWidget(cells["util_graph"], alignment=Qt.AlignmentFlag.AlignVCenter)
-    row.addWidget(cells["mem_graph"], alignment=Qt.AlignmentFlag.AlignVCenter)
-    row.addStretch(1)
+    # 그래프는 지표 칸 높이에 맞춰 두고, 남는 폭은 두 그래프가 나눠 갖는다.
+    cells["util_graph"] = _graph("GPU 점유율 추세(%)", COLOR_GPU_UTIL, 100.0,
+                                 width=150, height=60, flexible=True)
+    cells["mem_graph"] = _graph("VRAM 점유 추세(%)", COLOR_GPU_MEM, 100.0,
+                                width=150, height=60, flexible=True)
+    row.addWidget(cells["util_graph"], 1, Qt.AlignmentFlag.AlignVCenter)
+    row.addWidget(cells["mem_graph"], 1, Qt.AlignmentFlag.AlignVCenter)
 
     cells["box"] = widget
     cells["header"] = header
@@ -267,17 +317,15 @@ def make_gpu_section(name: str) -> dict:
 
 
 def make_slot_section() -> dict:
-    """슬롯 한 개: 왼쪽에 숫자 3줄, 바로 옆에 생성 속도 그래프."""
-    widget = QFrame()
-    widget.setProperty("nestedCard", "true")
-    widget.setProperty("tone", "blue")
+    """슬롯 한 개: 왼쪽에 숫자 3줄, 오른쪽에 남은 폭을 채우는 생성 속도 그래프."""
+    widget = QWidget()
     row = QHBoxLayout(widget)
-    row.setContentsMargins(9, 5, 9, 6)
-    row.setSpacing(14)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(16)
 
     info = QVBoxLayout()
     info.setSpacing(3)
-    header = QLabel("슬롯 -")
+    header = QLabel("-")
     header.setProperty("strong", "true")
     info.addWidget(header)
     grid = QGridLayout()
@@ -285,14 +333,14 @@ def make_slot_section() -> dict:
     grid.setVerticalSpacing(3)
     cells = {}
     for i, (key, caption) in enumerate((
-            ("ctx", "컨텍스트"), ("draft", "채택"), ("hit", "VRAM 적중"))):
+            ("ctx", "컨텍스트"), ("draft", "MTP"), ("hit", "적중률"))):
         cells[key] = _kv_row(grid, i, caption)
     info.addLayout(grid)
     row.addLayout(info)
 
-    cells["graph"] = _graph("슬롯 생성 속도(tok/s) 추세", COLOR_SLOT_SPEED)
-    row.addWidget(cells["graph"], alignment=Qt.AlignmentFlag.AlignVCenter)
-    row.addStretch(1)
+    cells["graph"] = _graph("슬롯 생성 속도(tok/s) 추세", COLOR_SLOT_SPEED,
+                            width=120, height=60, flexible=True)
+    row.addWidget(cells["graph"], 1, Qt.AlignmentFlag.AlignVCenter)
 
     cells["box"] = widget
     cells["header"] = header

@@ -130,9 +130,9 @@ class Sparkline(QWidget):
         fill = QPolygonF([QPointF(points[0].x(), rect.bottom())] + points
                          + [QPointF(points[-1].x(), rect.bottom())])
         area_top = QColor(self._color)
-        area_top.setAlpha(64)
+        area_top.setAlpha(51)   # 위쪽 20%
         area_bottom = QColor(self._color)
-        area_bottom.setAlpha(8)
+        area_bottom.setAlpha(0)
         gradient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
         gradient.setColorAt(0, area_top)
         gradient.setColorAt(1, area_bottom)
@@ -141,7 +141,7 @@ class Sparkline(QWidget):
         painter.drawPolygon(fill)
         # 선
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        pen = QPen(self._color, 1.8)
+        pen = QPen(self._color, 2.25)
         painter.setPen(pen)
         painter.drawPolyline(QPolygonF(points))
         # 마지막 값 점
@@ -159,8 +159,11 @@ class Sparkline(QWidget):
         font.setPointSize(10)
         font.setBold(True)
         painter.setFont(font)
-        band = QRectF(rect.left() + 2, rect.top() + 1,
-                      max(0.0, rect.width() - 4), 16)
+        # 띠 폭을 글자 길이에 맞춰 가운데에 두면 넓은 그래프에서도 과하지 않다.
+        text_w = painter.fontMetrics().horizontalAdvance(self._label)
+        band_w = min(max(0.0, rect.width() - 4), text_w + 14)
+        band = QRectF(rect.center().x() - band_w / 2, rect.top() + 1,
+                      band_w, 16)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(248, 250, 252, 235))
         painter.drawRoundedRect(band, 4, 4)

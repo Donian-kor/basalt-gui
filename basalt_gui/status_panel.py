@@ -11,7 +11,7 @@ from __future__ import annotations
 from functools import partial
 
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QBrush, QColor, QDesktopServices, QFont
 from PySide6.QtWidgets import (
     QFrame,
     QGroupBox,
@@ -19,8 +19,10 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QSplitter,
     QStyle,
@@ -30,11 +32,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .formatters import _fmt_gib, _fmt_int, _fmt_num, _fmt_pct
-from .status_cards import (
-    make_dashboard_card, make_gpu_section, make_metric_card,
-    make_slot_section,
-)
+from .formatters import _fmt_gib, _fmt_int, _fmt_num, _fmt_pct, _usd
+from .status_cards import make_metric_card
 from .ui_widgets import _set_button_icon
 from .window_state import (
     _TABLE_DEFAULT_WIDTHS, _load_splitter_sizes, _load_table_widths,
@@ -54,39 +53,44 @@ class StatusPanelMixin:
         col.setContentsMargins(12, 10, 12, 8)
         col.setSpacing(8)
 
-        # 1) 라이브 연결 히어로: 상태 배지·모델·엔진 요약·주요 동작을 한 카드에 모은다.
-        connection_box = QGroupBox("현재 연결")
-        connection_box.setProperty("hero", "true")
+        # 1) 상단 제어 헤더(Stitch Light): 상태 배지·버전·모델·주소·주요 동작을 한 줄에 모은다.
+        connection_box = QFrame()
+        connection_box.setProperty("dashboardHeader", "true")
         connection_col = QVBoxLayout(connection_box)
         connection_col.setContentsMargins(14, 8, 14, 10)
         connection_col.setSpacing(4)
         top = QHBoxLayout()
-        top.setSpacing(10)
+        top.setSpacing(8)
         self.conn_label = QLabel("연결: 대기 중")
         self.conn_label.setObjectName("connBadge")
         self.conn_label.setProperty("state", "checking")
         top.addWidget(self.conn_label)
+        self._version_chip = QLabel("Basalt -")
+        self._version_chip.setProperty("chip", "true")
+        self._version_chip.setAccessibleName("현재 Basalt 버전")
+        top.addWidget(self._version_chip)
         self.model_label = QLabel("모델: -")
         self.model_label.setProperty("heroModel", "true")
         top.addWidget(self.model_label)
         top.addStretch(1)
-        self.unload_btn = QPushButton("언로드")
-        self.unload_btn.setProperty("flat", "true")
-        self.unload_btn.setProperty("heroButton", "true")
-        self.unload_btn.setToolTip("로드된 모델을 내립니다(POST /v1/unload).\n"
-                                   "다음 요청에서 자동으로 다시 로드합니다.")
-        _set_button_icon(self.unload_btn, QStyle.StandardPixmap.SP_ArrowUp,
-                         "모델 언로드")
-        self.unload_btn.clicked.connect(self._on_unload)
-        top.addWidget(self.unload_btn)
-        web_btn = QPushButton("Basalt 웹 UI 열기")
-        web_btn.setProperty("flat", "true")
-        web_btn.setProperty("heroButton", "true")
-        web_btn.setToolTip("기본 브라우저로 Basalt 웹 UI를 엽니다.")
-        _set_button_icon(web_btn, QStyle.StandardPixmap.SP_ComputerIcon,
-                         "Basalt 웹 UI 열기")
-        web_btn.clicked.connect(self._open_web_ui)
-        top.addWidget(web_btn)
+        divider = QFrame()
+        divider.setProperty("divider", "true")
+        divider.setFixedWidth(1)
+        top.addWidget(divider)
+        refresh_btn = QPushButton()
+        refresh_btn.setProperty("flat", "true")
+        _set_button_icon(refresh_btn, QStyle.StandardPixmap.SP_BrowserReload,
+                         "서버 상태 다시 확인", icon_only=True)
+        refresh_btn.clicked.connect(lambda: self._on_check(True))
+        top.addWidget(refresh_btn)
+        settings_btn = QPushButton()
+        settings_btn.setProperty("flat", "true")
+        _set_button_icon(settings_btn,
+                         QStyle.StandardPixmap.SP_FileDialogDetailedView,
+                         "설정 탭으로 이동", icon_only=True)
+        settings_btn.clicked.connect(
+            lambda: self.tabs.setCurrentIndex(0) if self.tabs is not None else None)
+        top.addWidget(settings_btn)
         self.api_key_edit = QLineEdit()
         self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.api_key_edit.setPlaceholderText("API 키")
@@ -108,20 +112,56 @@ class StatusPanelMixin:
         metrics = QHBoxLayout()
         metrics.setSpacing(10)
         self._kpi: dict[str, QLabel] = {}
-        for key, title, tooltip, tone, caption in (
+        self._kpi_graphs: dict = {}
+        for key, title, tooltip, tone, caption, spark_color, use_progress in (
             ("decode", "디코드 속도", "현재 생성 속도(tok/s)",
-             "indigo", "실시간 토큰 생성"),
+             "sky", "실시간 토큰 생성", "#0284C7", False),
             ("prefill", "프리필 속도", "프롬프트를 읽는 평균 속도(tok/s)",
-             "cyan", "프롬프트 처리량"),
-            ("vram", "익스퍼트 VRAM", "VRAM에 상주 중인 전문가 / 전체 전문가",
-             "violet", "메모리 상주 / 전체"),
-            ("ssd", "SSD 전문가", "SSD에 있는 전문가 수",
-             "amber", "디스크에 보관 중"),
+             "green", "프롬프트 처리량", "#15803D", False),
+            ("ttft", "첫토큰 (TTFT)", "요청 처리 시작 후 첫 토큰까지 걸린 시간(초)",
+             "slate", "첫 토큰까지 소요", None, False),
+            ("context", "컨텍스트 사용량", "현재 컨텍스트 사용량 / 최대값",
+             "amber", "사용량 / 최대값", None, True),
         ):
-            box, value = make_metric_card(title, tooltip, tone, caption)
+            box, value, spark, bar = make_metric_card(
+                title, tooltip, tone, caption, spark_color=spark_color,
+                progress=use_progress)
             self._kpi[key] = value
+            if spark is not None:
+                self._kpi_graphs[key] = spark
+            if bar is not None:
+                self._kpi_context_bar = bar
             metrics.addWidget(box, 1)
         col.addLayout(metrics)
+
+        # 2b) 보조 지표 스트립: Stitch Light의 첫토큰·컨텍스트·활성/대기열 요약.
+        strip = QFrame()
+        strip.setProperty("summaryStrip", "true")
+        strip_lay = QHBoxLayout(strip)
+        strip_lay.setContentsMargins(14, 8, 14, 8)
+        strip_lay.setSpacing(18)
+
+        def _summary_item(caption_text: str):
+            item = QWidget()
+            item_col = QVBoxLayout(item)
+            item_col.setContentsMargins(0, 0, 0, 0)
+            item_col.setSpacing(2)
+            cap = QLabel(caption_text)
+            cap.setProperty("summaryLabel", "true")
+            item_col.addWidget(cap)
+            val = QLabel("-")
+            val.setProperty("summaryValue", "true")
+            item_col.addWidget(val)
+            strip_lay.addWidget(item, 1)
+            return val
+
+        self._summary_vram = _summary_item("전문가 VRAM")
+        self._summary_ssd = _summary_item("SSD 전문가")
+        self._summary_active = _summary_item("활성 슬롯")
+        self._summary_queue = _summary_item("대기열")
+        self._summary_tokens = _summary_item("누적 토큰")
+        self._summary_cost = _summary_item("누적 비용")
+        col.addWidget(strip)
 
         # 3) 위아래 스플리터: 위 = 대시보드(스크롤), 아래 = 로그.
         splitter = QSplitter(Qt.Orientation.Vertical)
@@ -143,55 +183,113 @@ class StatusPanelMixin:
         inner_col.setSpacing(8)
         inner_col.setContentsMargins(2, 2, 2, 2)
 
-        # 3a) 슬롯·호스트·GPU를 하나의 카드에 섹션으로 통합(순서: 슬롯 → 호스트 → GPU).
-        self._dash = make_dashboard_card()
-        self._host_card = self._dash["host"]
-        self._slot_layout = self._dash["slot"]
-        self._gpu_layout = self._dash["gpu"]
-        self._slot_cards: dict[int, dict] = {}
-        self._gpu_cards: dict[int, dict] = {}
-        self._slot_placeholder = QLabel("슬롯 정보 대기 중…")
-        self._slot_placeholder.setProperty("hint", "true")
-        self._slot_layout.addWidget(self._slot_placeholder)
-        self._gpu_placeholder = QLabel("GPU 정보 대기 중…")
-        self._gpu_placeholder.setProperty("hint", "true")
-        self._gpu_layout.addWidget(self._gpu_placeholder)
-        inner_col.addWidget(self._dash["box"])
+        # 3a) 표 카드 헬퍼(Stitch Light 섹션 카드: 제목 + 오른쪽 힌트 + 표).
+        from .ui_widgets import _bold_header
 
-        # 3c) 요청 기록 표(유지)
-        req_group = QGroupBox("요청 기록 (최근 20건)")
-        req_group.setProperty("card", "true")
-        req_gcol = QVBoxLayout(req_group)
-        req_gcol.setContentsMargins(6, 6, 6, 6)
-        self.req_table = QTableWidget(0, 8)
-        self.req_table.setHorizontalHeaderLabels(
-            ["id", "엔드포인트", "슬롯", "소요", "프롬프트", "출력", "속도", "첫토큰 (TTFT)"])
+        def _make_table(headers, widths_key: str):
+            table = QTableWidget(0, len(headers))
+            table.setHorizontalHeaderLabels(headers)
+            table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+            table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+            table.setAlternatingRowColors(True)
+            table.verticalHeader().setVisible(False)
+            table.verticalHeader().setDefaultSectionSize(26)
+            table.horizontalHeader().setFixedHeight(28)
+            header = table.horizontalHeader()
+            header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+            header.setStretchLastSection(False)
+            _bold_header(header)
+            widths = (_load_table_widths().get(widths_key)
+                      or _TABLE_DEFAULT_WIDTHS[widths_key])
+            for _c, _px in enumerate(widths):
+                table.setColumnWidth(_c, _px)
+            header.sectionResized.connect(self._on_table_resized)
+            return table
+
+        # 3b) 슬롯+하드웨어를 한 카드에 위·아래로 통합한다.
+        system_card = QFrame()
+        system_card.setProperty("tableCard", "true")
+        system_col = QVBoxLayout(system_card)
+        system_col.setContentsMargins(10, 6, 10, 3)
+        system_col.setSpacing(6)
+
+        slot_head = QHBoxLayout()
+        slot_head.setSpacing(8)
+        slot_title = QLabel("슬롯")
+        slot_title.setProperty("strong", "true")
+        slot_head.addWidget(slot_title)
+        slot_head.addStretch(1)
+        self._slots_total_label = QLabel("Total: 0 slots")
+        self._slots_total_label.setProperty("sectionHint", "true")
+        slot_head.addWidget(self._slots_total_label)
+        system_col.addLayout(slot_head)
+        self.slots_table = _make_table(
+            ["슬롯", "상태", "생성 중", "컨텍스트", "출력 토큰",
+             "tok/s", "MTP (수락/제안)", "전문가 VRAM 적중"], "slots")
+        hit_header = self.slots_table.horizontalHeaderItem(7)
+        if hit_header is not None:
+            hit_header.setToolTip(
+                "라우팅된 전문가 조회 중 VRAM에서 처리된 비율입니다.\n"
+                "MTP 초안 채택률(MTP 열)과는 별개입니다.")
+        if self.slots_table.columnWidth(7) < 150:
+            self.slots_table.setColumnWidth(7, 150)  # 긴 헤더가 잘리지 않게 최소 확보
+        # 슬롯 표는 행 높이와 최대 높이를 낮춰 카드 세로 공간을 절반 정도로 줄인다(3행만 보이고 나머지는 스크롤).
+        self.slots_table.verticalHeader().setDefaultSectionSize(25)
+        self.slots_table.horizontalHeader().setFixedHeight(28)
+        self.slots_table.setMaximumHeight(28 + 25 * 2)
+        system_col.addWidget(self.slots_table)
+
+        separator = QFrame()
+        separator.setProperty("separator", "true")
+        separator.setFixedHeight(1)
+        system_col.addWidget(separator)
+
+        hw_head = QHBoxLayout()
+        hw_head.setSpacing(8)
+        hw_title = QLabel("하드웨어")
+        hw_title.setProperty("strong", "true")
+        hw_head.addWidget(hw_title)
+        hw_head.addStretch(1)
+        hw_hint = QLabel("1s poll")
+        hw_hint.setProperty("sectionHint", "true")
+        hw_head.addWidget(hw_hint)
+        system_col.addLayout(hw_head)
+        self.hw_table = _make_table(
+            ["기기", "사용량", "온도", "전력", "메모리", "대역폭", "비고"], "hw")
+        # 하드웨어 표는 행 수만큼만 높이를 잡아 아래쪽 빈 여백을 줄인다(최대 5행).
+        self.hw_table.setMaximumHeight(28 + 26 * 2 + 14)
+        system_col.addWidget(self.hw_table)
+        inner_col.addWidget(system_card)
+
+        # 3c) 최근 요청 기록 표만 카드 가운데에 둔다(별도 헤더 줄 없음).
+        req_card = QFrame()
+        req_card.setProperty("tableCard", "true")
+        # 창이 커져도 카드가 세로로 늘어나 제목-표 간격이 벌어지지 않게 한다.
+        req_card.setSizePolicy(QSizePolicy.Policy.Preferred,
+                               QSizePolicy.Policy.Fixed)
+        req_col = QVBoxLayout(req_card)
+        req_col.setContentsMargins(10, 4, 10, 4)
+        req_col.setSpacing(2)
+        req_title = QLabel("최근 요청 기록")
+        req_title.setProperty("strong", "true")
+        req_title.setFixedHeight(18)
+        req_col.addWidget(req_title)
+        self.req_table = _make_table(
+            ["id", "엔드포인트", "슬롯", "소요", "프롬프트", "출력", "속도",
+             "첫토큰 (TTFT)"], "req")
         ttft_header = self.req_table.horizontalHeaderItem(7)
         if ttft_header is not None:
             ttft_header.setToolTip(
                 "요청 처리를 시작한 뒤 모델이 첫 토큰을 만든 시간(초).\n"
                 "프롬프트 읽기와 준비 시간이 포함됩니다.")
-        self.req_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.req_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
-        self.req_table.setAlternatingRowColors(True)
-        self.req_table.verticalHeader().setVisible(False)
-        self.req_table.verticalHeader().setDefaultSectionSize(26)
-        self.req_table.horizontalHeader().setFixedHeight(28)
-        _rh = self.req_table.horizontalHeader()
-        _rh.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        _rh.setStretchLastSection(False)
-        from .ui_widgets import _bold_header
-        _bold_header(_rh)
-        _w = _load_table_widths().get("req") or _TABLE_DEFAULT_WIDTHS["req"]
-        for _c, _px in enumerate(_w):
-            self.req_table.setColumnWidth(_c, _px)
         if self.req_table.columnWidth(7) < 125:
-            self.req_table.setColumnWidth(7, 125)  # 새 헤더가 잘리지 않게 최소 확보
-        _rh.sectionResized.connect(self._on_table_resized)
+            self.req_table.setColumnWidth(7, 125)  # 헤더가 잘리지 않게 최소 확보
         # 헤더 + 5행(26px) 높이로 고정 → 5행 초과분은 세로 스크롤
         self.req_table.setMaximumHeight(28 + 5 * 26)
-        req_gcol.addWidget(self.req_table)
-        inner_col.addWidget(req_group)
+        self.req_table.setAccessibleName("최근 요청 기록")
+
+        req_col.addWidget(self.req_table, 1)
+        inner_col.addWidget(req_card)
 
         scroll.setWidget(inner)
         dash_col.addWidget(scroll, 1)
@@ -218,16 +316,10 @@ class StatusPanelMixin:
         splitter.splitterMoved.connect(lambda *_: self._splitter_save_timer.start())
         col.addWidget(splitter, 1)
 
-        # 4) 푸터 줄: 최신 로그 티커 + 사용량 버튼(웹 UI 우측하단 #totals와 동일)
+        # 4) 푸터 줄: 사용량 버튼만 둔다(최신 로그 한 줄 티커는 로그 패널이 있어 제거).
         footer = QHBoxLayout()
         footer.setSpacing(8)
-        self.ticker_label = QLabel("로그: -")
-        self.ticker_label.setProperty("hint", "true")
-        self.ticker_label.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.ticker_label.setToolTip(
-            f"클릭하면 로그로 이동합니다\n로그 파일: {self._log_file_path}")
-        self.ticker_label.installEventFilter(self)
-        footer.addWidget(self.ticker_label, 1)
+        footer.addStretch(1)
         self.totals_btn = QPushButton("사용량")
         self.totals_btn.setProperty("flat", "true")
         self.totals_btn.setToolTip("가격 및 누계")
@@ -346,18 +438,7 @@ class StatusPanelMixin:
             self._refresh_log_view()
             self._render_state(self._last_state, force=True)
 
-    def _show_log_tab(self):
-        """푸터 로그 티커를 클릭하면 로그 영역으로 포커스를 보낸다."""
-        if self.tabs is not None:
-            self.tabs.setCurrentIndex(1)
-        if hasattr(self, "log_text"):
-            self.log_text.setFocus()
-
     def eventFilter(self, obj, event):
-        if (obj is getattr(self, "ticker_label", None)
-                and event.type() == QEvent.Type.MouseButtonPress):
-            self._show_log_tab()
-            return True
         if (obj is getattr(self, "_splitter", None)
                 and event.type() == QEvent.Type.Resize):
             self._fit_status_splitter()
@@ -401,7 +482,6 @@ class StatusPanelMixin:
         self._set_connection_status("연결: 수신 중", "ok")
         visible = self.tabs is not None and self.tabs.currentIndex() == 1
         self._render_state(data, force=visible)
-        self._render_log_ticker_latest()
 
     def _render_state(self, data: dict, force: bool):
         """상태 JSON으로 상단 라벨·그래프를 채우고(보일 때) 카드/표도 채운다."""
@@ -429,17 +509,68 @@ class StatusPanelMixin:
             f"대기열 {_fmt_int(live_slots.get('queue_depth'))} · "
             f"단계 {live.get('phase') or '-'}")
 
-        # KPI: 큰 숫자만 표시한다.
+        # KPI 4종: 디코드·프리필·첫토큰·컨텍스트(Stitch Light 순서).
         tok_s = live.get("tok_s")
         prefill = live.get("prefill_tok_s_mean")
         spill = engine.get("spill") or {}
-        self._kpi["decode"].setText(f"{_fmt_num(tok_s)} tok/s")
-        self._kpi["prefill"].setText(f"{_fmt_num(prefill)} tok/s")
         expert_slots = engine.get("expert_slots")
         total_experts = spill.get("total")
-        self._kpi["vram"].setText(
-            f"{_fmt_int(expert_slots)} / {_fmt_int(total_experts)}")
-        self._kpi["ssd"].setText(_fmt_int(spill.get("experts")))
+        self._kpi["decode"].setText(f"{_fmt_num(tok_s)} tok/s")
+        self._kpi["prefill"].setText(f"{_fmt_num(prefill)} tok/s")
+        kpi_graphs = getattr(self, "_kpi_graphs", {}) or {}
+        if "decode" in kpi_graphs:
+            kpi_graphs["decode"].push(tok_s)
+        if "prefill" in kpi_graphs:
+            kpi_graphs["prefill"].push(prefill)
+
+        # 첫토큰·컨텍스트는 활성 슬롯(없으면 첫 슬롯/최근 요청)에서 읽는다.
+        slots_data = data.get("slots") or []
+        active_slot = next(
+            (s for s in slots_data
+             if isinstance(s, dict) and s.get("is_processing")),
+            next((s for s in slots_data if isinstance(s, dict)), {}))
+        ttft = active_slot.get("ttft_s")
+        if ttft is None:
+            for req in reversed(data.get("requests") or []):
+                if isinstance(req, dict) and req.get("ttft_s") is not None:
+                    ttft = req.get("ttft_s")
+                    break
+        ctx_used = active_slot.get("ctx_used")
+        ctx_max = active_slot.get("n_ctx") or engine.get("max_context")
+        ctx_pct = 0
+        try:
+            if ctx_max:
+                ctx_pct = max(0, min(100, round(float(ctx_used or 0)
+                                                / float(ctx_max) * 100)))
+        except (TypeError, ValueError, ZeroDivisionError):
+            ctx_pct = 0
+        self._kpi["ttft"].setText(f"{_fmt_num(ttft)}초" if ttft is not None else "-")
+        self._kpi["context"].setText(
+            f"{_fmt_int(ctx_used)} / {_fmt_int(ctx_max)} ({ctx_pct}%)")
+        context_bar = getattr(self, "_kpi_context_bar", None)
+        if context_bar is not None:
+            context_bar.setValue(ctx_pct)
+
+        # 보조 스트립: 전문가 VRAM·SSD·활성 슬롯·대기열·누적 토큰·누적 비용.
+        if hasattr(self, "_summary_vram"):
+            self._summary_vram.setText(
+                f"{_fmt_int(expert_slots)} / {_fmt_int(total_experts)}")
+            self._summary_ssd.setText(_fmt_int(spill.get("experts")))
+            self._summary_active.setText(
+                f"{_fmt_int(live_slots.get('active'))}/"
+                f"{_fmt_int(live_slots.get('total'))}")
+            self._summary_queue.setText(_fmt_int(live_slots.get("queue_depth")))
+            try:
+                total_tokens = (float(totals.get("prompt") or 0)
+                                + float(totals.get("written") or 0))
+            except (TypeError, ValueError):
+                total_tokens = 0
+            self._summary_tokens.setText(_fmt_int(total_tokens))
+            try:
+                total_cost = float(totals.get("cost_usd") or 0)
+            except (TypeError, ValueError):
+                total_cost = 0
+            self._summary_cost.setText(_usd(total_cost))
 
         # 누계(웹 UI의 사용량 버튼과 동일하게 버튼 글귀/툴팁으로 표시)
         self._update_totals_button(totals)
@@ -457,14 +588,16 @@ class StatusPanelMixin:
         rows = [r for r in requests if isinstance(r, dict)][:20]
         self.req_table.setRowCount(len(rows))
         for i, r in enumerate(rows):
+            duration = r.get("duration_s")
+            speed = r.get("decode_tok_s")
             values = [
                 str(r.get("id") or "-"),
                 str(r.get("path") or "-"),
                 _fmt_int(r.get("slot")),
-                _fmt_num(r.get("duration_s")),
+                f"{_fmt_num(duration)}초" if duration is not None else "-",
                 _fmt_int(r.get("prompt_tokens")),
                 _fmt_int(r.get("output_tokens")),
-                _fmt_num(r.get("decode_tok_s")),
+                f"{_fmt_num(speed)} tok/s" if speed is not None else "-",
                 _fmt_num(r.get("ttft_s")),
             ]
             for c, text in enumerate(values):
@@ -479,51 +612,22 @@ class StatusPanelMixin:
     # 슬롯 상태 영어→한글(웹 UI slotWord/WORD와 동일: 모르는 값은 원문 그대로).
     _SLOT_STATE_KO = {"idle": "대기", "processing": "생성 중",
                       "loading": "로딩", "prefill": "읽는 중",
-                      "decode": "생성 중"}
+                      "decode": "생성 중", "decoding": "생성 중",
+                      "generated": "생성 중"}
 
-    def _ensure_gpu_cards(self, hw: dict, hw_static: dict):
-        """GPU 수가 바뀌었을 때만 카드를 만들고 재활용한다."""
+    def _render_hardware(self, hw: dict, hw_static: dict):
+        """하드웨어 표(GPU별/CPU/디스크)를 채운다."""
+        if not isinstance(hw, dict):
+            return
         names = {}
         for g in (hw_static or {}).get("gpus") or []:
             if isinstance(g, dict):
                 names[g.get("index")] = g.get("name")
-        keys = [g.get("index") for g in hw.get("gpus") or []
-                if isinstance(g, dict) and g.get("index") is not None]
-        if set(keys) != set(self._gpu_cards):
-            for card in self._gpu_cards.values():
-                card["box"].setParent(None)
-                card["box"].deleteLater()
-            self._gpu_cards = {}
-            for key in keys:
-                title = f"GPU {key} · {names.get(key) or '-'}"
-                self._gpu_cards[key] = make_gpu_section(title)
-                self._gpu_layout.addWidget(self._gpu_cards[key]["box"])
-        self._gpu_placeholder.setVisible(not self._gpu_cards)
-
-    def _render_hardware(self, hw: dict, hw_static: dict):
-        """GPU/호스트 카드에 실시간 사용량과 그래프를 채운다."""
-        if not isinstance(hw, dict):
-            return
-        self._ensure_gpu_cards(hw, hw_static)
+        rows = []
         for gpu in hw.get("gpus") or []:
             if not isinstance(gpu, dict):
                 continue
-            card = self._gpu_cards.get(gpu.get("index"))
-            if card is None:
-                continue
-            mem_used = gpu.get("mem_used")
-            mem_total = gpu.get("mem_total")
-            mem_pct = None
-            try:
-                if mem_total:
-                    mem_pct = float(mem_used or 0) / float(mem_total) * 100
-            except (TypeError, ZeroDivisionError, ValueError):
-                mem_pct = None
-            card["temp"].setText(f"{_fmt_int(gpu.get('temp'))}°C")
-            card["power"].setText(f"{_fmt_num(gpu.get('power'))}/"
-                                 f"{_fmt_num(gpu.get('power_limit'))} W")
-            card["bw"].setText(f"↓{_fmt_num(gpu.get('pcie_rx_mb'))} "
-                               f"↑{_fmt_num(gpu.get('pcie_tx_mb'))} MB/s")
+            idx = gpu.get("index")
             parts = gpu.get("vram_parts") or {}
             note = f"SM {_fmt_int(gpu.get('sm_clock'))}MHz"
             if gpu.get("throttle"):
@@ -532,59 +636,58 @@ class StatusPanelMixin:
                 note += (f" · 전문가 {_fmt_gib(parts.get('experts'))}"
                          f" / KV {_fmt_gib(parts.get('kv'))}"
                          f" / 기타 {_fmt_gib(parts.get('other'))} GiB")
-            card["note"].setText(note)
-            card["mem"].setText(f"{_fmt_gib(mem_used)}/{_fmt_gib(mem_total)} GiB")
-            # 그래프 안에는 짧은 값만(160px 폭을 넘지 않게).
-            card["util_graph"].set_label(f"점유 {_fmt_int(gpu.get('util'))}%")
-            card["util_graph"].push(gpu.get("util")
-                                   if isinstance(gpu.get("util"), (int, float)) else None)
-            card["mem_graph"].set_label(
-                f"VRAM {mem_pct:.0f}%" if mem_pct is not None else "VRAM -")
-            card["mem_graph"].push(mem_pct)
-
-        host = self._host_card
-        ram_used, ram_total = hw.get("ram_used"), hw.get("ram_total")
-        ram_pct = None
-        try:
-            if ram_total:
-                ram_pct = float(ram_used or 0) / float(ram_total) * 100
-        except (TypeError, ZeroDivisionError, ValueError):
-            ram_pct = None
-        host["ram"].setText(f"{_fmt_gib(ram_used)}/{_fmt_gib(ram_total)} GiB")
-        host["disk"].setText(f"{_fmt_num(hw.get('disk_read_mb'))} MB/s")
-        host["cpu_graph"].set_label(f"CPU {_fmt_int(hw.get('cpu'))}%")
-        host["cpu_graph"].push(hw.get("cpu")
-                               if isinstance(hw.get("cpu"), (int, float)) else None)
-        host["ram_graph"].set_label(
-            f"RAM {ram_pct:.0f}%" if ram_pct is not None else "RAM -")
-        host["ram_graph"].push(ram_pct)
-        # 실제로 읽히는 정보만: 드라이버/CUDA/스레드 수.
-        host["header"].setText(
-            f"드라이버 {(hw_static or {}).get('driver') or '-'} · "
-            f"CUDA {(hw_static or {}).get('cuda') or '-'} · "
-            f"{_fmt_int((hw_static or {}).get('cores'))}코어/"
-            f"{_fmt_int((hw_static or {}).get('threads'))}스레드")
+            rows.append([
+                f"GPU {idx} · {names.get(idx) or '-'}",
+                f"{_fmt_int(gpu.get('util'))}%",
+                f"{_fmt_int(gpu.get('temp'))}°C",
+                f"{_fmt_num(gpu.get('power'))}/{_fmt_num(gpu.get('power_limit'))} W",
+                f"{_fmt_gib(gpu.get('mem_used'))}/{_fmt_gib(gpu.get('mem_total'))} GiB",
+                f"↓{_fmt_num(gpu.get('pcie_rx_mb'))} ↑{_fmt_num(gpu.get('pcie_tx_mb'))} MB/s",
+                note,
+            ])
+        rows.append([
+            f"CPU · {(hw_static or {}).get('cpu_name') or '-'}",
+            f"{_fmt_int(hw.get('cpu'))}%",
+            "-", "-",
+            f"{_fmt_gib(hw.get('ram_used'))}/{_fmt_gib(hw.get('ram_total'))} GiB",
+            "-",
+            f"코어 {_fmt_int((hw_static or {}).get('cores'))}"
+            f"/{_fmt_int((hw_static or {}).get('threads'))}스레드",
+        ])
+        rows.append([
+            "디스크", "-", "-", "-", "-",
+            f"읽기 {_fmt_num(hw.get('disk_read_mb'))} MB/s", "-",
+        ])
+        self.hw_table.setRowCount(len(rows))
+        self.hw_table.setMaximumHeight(
+            28 + 26 * min(max(1, len(rows)), 5) + 14)
+        for i, values in enumerate(rows):
+            for c, text in enumerate(values):
+                item = self.hw_table.item(i, c)
+                if item is None:
+                    item = QTableWidgetItem(text)
+                    self.hw_table.setItem(i, c, item)
+                else:
+                    item.setText(text)
+                item.setTextAlignment(
+                    Qt.AlignmentFlag.AlignLeft if c in (0, 6)
+                    else Qt.AlignmentFlag.AlignCenter)
 
     def _render_slots(self, slots: list):
-        """슬롯별 카드(상태/컨텍스트/속도/채택/히트 + 속도 그래프)."""
+        """슬롯 표를 채운다(상태 배지 색 + tok/s 강조)."""
         rows = [s for s in slots if isinstance(s, dict)]
-        keys = [s.get("id") for s in rows if s.get("id") is not None]
-        if set(keys) != set(self._slot_cards):
-            for card in self._slot_cards.values():
-                card["box"].setParent(None)
-                card["box"].deleteLater()
-            self._slot_cards = {}
-        for key in keys:
-            if key not in self._slot_cards:
-                card = make_slot_section()
-                self._slot_cards[key] = card
-                self._slot_layout.addWidget(card["box"])
-        self._slot_placeholder.setVisible(not self._slot_cards)
-        for s in rows:
-            card = self._slot_cards.get(s.get("id"))
-            if card is None:
-                continue
-            state = str(s.get("state") or "-")
+        self.slots_table.setRowCount(len(rows))
+        # 보이는 행 수만큼만 높이를 잡아 빈 세로 공간을 만들지 않는다(최대 3행).
+        self.slots_table.setMaximumHeight(28 + 25 * min(max(1, len(rows)), 3))
+        if hasattr(self, "_slots_total_label"):
+            self._slots_total_label.setText(f"Total: {len(rows)} slots")
+        state_style = {
+            "생성 중": ("#166534", "#DCFCE7"),
+            "읽는 중": ("#92400E", "#FEF3C7"),
+            "로딩": ("#1E40AF", "#DBEAFE"),
+            "대기": ("#475569", "#F1F5F9"),
+        }
+        for i, s in enumerate(rows):
             used, n_ctx = s.get("ctx_used"), s.get("n_ctx")
             pct = ""
             try:
@@ -598,12 +701,35 @@ class StatusPanelMixin:
                     draft_pct = (f" ({int(float(accepted or 0) / float(offered) * 100)}%)")
             except (TypeError, ValueError, ZeroDivisionError):
                 pass
-            card["header"].setText(
-                f"슬롯 {_fmt_int(s.get('id'))} · "
-                f"{self._SLOT_STATE_KO.get(state, state)}")
-            card["ctx"].setText(f"{_fmt_int(used)} / {_fmt_int(n_ctx)}{pct}")
-            card["draft"].setText(f"{_fmt_int(accepted)}/{_fmt_int(offered)}{draft_pct}")
-            card["hit"].setText(_fmt_pct((s.get("hit") or {}).get("vram")))
-            card["graph"].set_label(f"tok/s {_fmt_num(s.get('tok_s'))}")
-            card["graph"].push(s.get("tok_s")
-                               if isinstance(s.get("tok_s"), (int, float)) else None)
+            state_raw = str(s.get("state") or "-")
+            state_ko = self._SLOT_STATE_KO.get(state_raw.strip().lower(), state_raw)
+            values = [
+                _fmt_int(s.get("id")),
+                state_ko,
+                "예" if s.get("is_processing") else "아니오",
+                f"{_fmt_int(used)} / {_fmt_int(n_ctx)}{pct}",
+                _fmt_int(s.get("generated")),
+                _fmt_num(s.get("tok_s")),
+                f"{_fmt_int(accepted)}/{_fmt_int(offered)}{draft_pct}",
+                _fmt_pct((s.get("hit") or {}).get("vram")),
+            ]
+            for c, text in enumerate(values):
+                item = self.slots_table.item(i, c)
+                if item is None:
+                    item = QTableWidgetItem(text)
+                    self.slots_table.setItem(i, c, item)
+                else:
+                    item.setText(text)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                if c == 1 and state_ko in state_style:
+                    fg, bg = state_style[state_ko]
+                    item.setForeground(QBrush(QColor(fg)))
+                    item.setBackground(QBrush(QColor(bg)))
+                    font = item.font()
+                    font.setBold(True)
+                    item.setFont(font)
+                elif c == 5:
+                    item.setForeground(QBrush(QColor("#0284C7")))
+                    font = item.font()
+                    font.setBold(True)
+                    item.setFont(font)

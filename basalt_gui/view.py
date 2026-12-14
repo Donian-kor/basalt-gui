@@ -318,10 +318,16 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                          "Basalt 웹 UI 열기", icon_only=True)
         web_btn.clicked.connect(self._open_web_ui)
         action_row.addWidget(web_btn)
+        self.unload_btn = QPushButton("언로드")
+        self.unload_btn.setProperty("flat", "true")
+        self.unload_btn.setProperty("dangerOutline", "true")
+        self.unload_btn.setToolTip("로드된 모델을 내립니다(POST /v1/unload).\n"
+                                   "다음 요청에서 자동으로 다시 로드합니다.")
+        _set_button_icon(self.unload_btn, QStyle.StandardPixmap.SP_ArrowUp,
+                         "모델 언로드")
+        self.unload_btn.clicked.connect(self._on_unload)
+        action_row.addWidget(self.unload_btn)
         action_row.addStretch(1)
-        self.health_label = QLabel("서버: 확인 중…")
-        self.health_label.setProperty("strong", "true")
-        action_row.addWidget(self.health_label)
         server_col.addLayout(action_row)
         outer.addWidget(server_box)
 
@@ -941,7 +947,6 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
             port = int(self._value(("server", "port")) or 8080)
         except (TypeError, ValueError):
             port = 8080
-        self.health_label.setText("서버: 확인 중...")
         self._set_server_big_state("")
         self._start_status_streams(host, port)
         self.ctrl.check(host, port)
@@ -952,12 +957,15 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                 pass
 
     def _on_basalt_version(self, version):
-        """조회한 현재 Basalt 버전을 제목 아래에 표시한다."""
-        label = getattr(self, "version_label", None)
-        if label is None:
-            return
+        """조회한 현재 Basalt 버전을 제목 아래와 상태 헤더 칩에 표시한다."""
         text = str(version or "").strip()
-        label.setText(f"Basalt {text}" if text else "Basalt 버전 확인 불가")
+        shown = f"Basalt {text}" if text else "Basalt 버전 확인 불가"
+        label = getattr(self, "version_label", None)
+        if label is not None:
+            label.setText(shown)
+        chip = getattr(self, "_version_chip", None)
+        if chip is not None:
+            chip.setText(f"Basalt {text}" if text else "Basalt -")
 
     # -- 서버 시작/끄기(기능 2) ---------------------------------------------
     def _editing_default_config(self) -> bool:
@@ -1339,10 +1347,6 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
 
     def _on_health(self, state: str):
         self._health_state = str(state)
-        text = {"ok": "서버: 실행 중", "down": "서버: 꺼짐"}.get(state, f"서버: {state}")
-        color = {"ok": "#16A34A", "down": "#64748B"}.get(state, "#EAB308")
-        self.health_label.setText(text)
-        self.health_label.setStyleSheet(f"color: {color};")
         self._set_server_big_state(state)
         if self._poll_timer.isActive() and state == "ok":
             # 시작 대기 폴링: '실행 중' 전환을 확인했으니 폴링을 끝낸다.

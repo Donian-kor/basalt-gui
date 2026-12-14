@@ -7,10 +7,11 @@
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime
 from functools import partial
 
-from PySide6.QtGui import QTextCharFormat, QTextCursor
+from PySide6.QtGui import QColor, QFont, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
@@ -26,6 +27,20 @@ from .formatters import _is_warn, _log_color
 from .ui_widgets import _set_button_icon
 
 LOG_MAX_BLOCKS = 1000   # 로그 창에 유지하는 최대 줄 수(오래된 줄은 버린다)
+
+# Stitch Light 로그 패널처럼 타임스탬프·등급 배지·본문을 나눠 그린다.
+_LOG_LINE_RE = re.compile(r"^(\d{2}:\d{2}:\d{2})(\s+)(\[[^\]]+\])(\s*)(.*)$")
+# 등급 -> (배지 글자색, 배지 배경색, 본문색(None이면 기본색))
+_LEVEL_BADGE_STYLE = {
+    "info": ("#1D4ED8", "#DBEAFE", None),
+    "warn": ("#92400E", "#FEF3C7", "#B45309"),
+    "warning": ("#92400E", "#FEF3C7", "#B45309"),
+    "error": ("#991B1B", "#FEE2E2", "#B91C1C"),
+    "critical": ("#991B1B", "#FEE2E2", "#B91C1C"),
+    "fatal": ("#991B1B", "#FEE2E2", "#B91C1C"),
+    "debug": ("#475569", "#F1F5F9", "#64748B"),
+    "trace": ("#64748B", "#F8FAFC", "#94A3B8"),
+}
 
 
 class LogPanelMixin:
@@ -75,25 +90,45 @@ class LogPanelMixin:
     def _on_clear_log_clicked(self):
         self.log_text.clear()
 
+    def _insert_formatted_log_line(self, cursor, line: str):
+        """타임스탬프(진한 회색) + 등급 배지(틴트 배경) + 본문(등급색)으로 한 줄을 넣는다."""
+        match = _LOG_LINE_RE.match(line)
+        if not match:
+            fmt = QTextCharFormat()
+            color = _log_color(line)
+            if color is not None:
+                fmt.setForeground(color)
+            cursor.insertText(line + "\n", fmt)
+            return
+        stamp, gap1, tag, gap2, rest = match.groups()
+        level = tag.strip("[]").lower()
+        badge_fg, badge_bg, rest_color = _LEVEL_BADGE_STYLE.get(
+            level, ("#334155", "#F1F5F9", None))
+
+        stamp_fmt = QTextCharFormat()
+        stamp_fmt.setForeground(QColor("#334155"))
+        cursor.insertText(stamp, stamp_fmt)
+        cursor.insertText(gap1)
+
+        badge_fmt = QTextCharFormat()
+        badge_fmt.setForeground(QColor(badge_fg))
+        badge_fmt.setBackground(QColor(badge_bg))
+        badge_fmt.setFontWeight(QFont.Weight.Bold)
+        cursor.insertText(tag, badge_fmt)
+        cursor.insertText(gap2)
+
+        rest_fmt = QTextCharFormat()
+        if rest_color:
+            rest_fmt.setForeground(QColor(rest_color))
+        cursor.insertText(rest + "\n", rest_fmt)
+
     def _append_log_line(self, line: str):
-        """로그 한 줄을 등급 색으로 붙인다(오류=빨강, 경고=주황, 디버그=회색)."""
+        """로그 한 줄을 타임스탬프·등급 배지·본문 색으로 나눠 붙인다."""
         cursor = self.log_text.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
-        fmt = QTextCharFormat()
-        color = _log_color(line)
-        if color is not None:
-            fmt.setForeground(color)
-        cursor.insertText(line + "\n", fmt)
+        self._insert_formatted_log_line(cursor, line)
         bar = self.log_text.verticalScrollBar()
         bar.setValue(bar.maximum())
-
-    def _render_log_ticker_latest(self):
-        """푸터 티커에 마지막으로 받은 로그 줄을 짧게 보여준다."""
-        if not hasattr(self, "ticker_label"):
-            return
-        line = self._last_log_line or "-"
-        text = line if len(line) <= 90 else line[:89] + "…"
-        self.ticker_label.setText(f"로그: {text}")
 
     def _ensure_log_file(self) -> bool:
         if getattr(self, "_log_file_started", False):
@@ -139,7 +174,6 @@ class LogPanelMixin:
         if self._log_buffer_dirty_ok():
             if self._log_filter == "all" or _is_warn(line):
                 self._append_log_line(line)
-        self._render_log_ticker_latest()
 
     def _log_buffer_dirty_ok(self) -> bool:
         """로그 패널이 보일 때만 화면에 붙인다(상태 탭이 선택됐는지)."""
@@ -160,11 +194,6 @@ class LogPanelMixin:
         cursor = self.log_text.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
         for line in lines[-LOG_MAX_BLOCKS:]:
-            fmt = QTextCharFormat()
-            color = _log_color(line)
-            if color is not None:
-                fmt.setForeground(color)
-            cursor.insertText(line + "\n", fmt)
+            self._insert_formatted_log_line(cursor, line)
         bar = self.log_text.verticalScrollBar()
         bar.setValue(bar.maximum())
-        self._render_log_ticker_latest()
