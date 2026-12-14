@@ -383,6 +383,26 @@ class HardwareDetectionTest(unittest.TestCase):
             "NVIDIA GeForce RTX 5060", 8188))
         self.assertFalse(config_io._is_reference_hardware(
             "Intel Core i7", 31.9, "NVIDIA GeForce RTX 4070", 12288))
+        # 숫자만 비슷한 다른 벤더 CPU는 기준 PC로 보지 않는다.
+        self.assertFalse(config_io._is_reference_hardware(
+            "Intel Core i5-9600K Processor", 31.9,
+            "NVIDIA GeForce RTX 5060", 8188))
+        self.assertFalse(config_io._is_reference_hardware(
+            "AMD Ryzen 5 8600G", 31.9, "NVIDIA GeForce RTX 5060", 8188))
+
+    def test_detect_hardware_never_raises(self):
+        # 감지는 실패해도 예외 없이 한 덩이 dict로 돌아와야 한다(추천만 보수적으로 제한).
+        with mock.patch.object(config_io, "_detect_cpu_name",
+                               side_effect=OSError("no cpu")):
+            with mock.patch.object(config_io, "_detect_ram_gib",
+                                   side_effect=OSError("no ram")):
+                with mock.patch.object(config_io, "_detect_gpu",
+                                       side_effect=OSError("no gpu")):
+                    info = config_io.detect_hardware()
+        self.assertIsInstance(info, dict)
+        self.assertFalse(info["is_reference"])
+        for key in ("cpu_name", "cpu_count", "ram_gib", "gpu_name", "vram_mib"):
+            self.assertIn(key, info)
 
     def test_universal_recommendations_are_portable_subset(self):
         # 크기처럼 컴퓨터마다 달라지는 항목은 보편 추천에 넣지 않는다.

@@ -132,7 +132,9 @@ def _is_reference_hardware(cpu_name, ram_gib, gpu_name, vram_mib) -> bool:
     cpu = str(cpu_name or "").upper()
     gpu = str(gpu_name or "").upper()
     # 레지스트리의 CPU명은 '9600X'의 X가 빠진 '9600'으로 읽히는 경우가 있다.
-    return ("9600" in cpu and "RTX 5060" in gpu and "RTX 5060 TI" not in gpu
+    # 'RYZEN'도 함께 확인해 숫자만 비슷한 다른 CPU(i5-9600K 등)가 끼어들지 않게 한다.
+    return ("RYZEN" in cpu and "9600" in cpu
+            and "RTX 5060" in gpu and "RTX 5060 TI" not in gpu
             and bool(vram_mib) and vram_mib <= 9000
             and bool(ram_gib) and ram_gib >= 30)
 
