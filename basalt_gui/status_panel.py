@@ -350,20 +350,50 @@ class StatusPanelMixin:
         self.ctrl.state_stream(host, port, key)
         self.ctrl.log_stream(host, port, key)
 
+    def _web_split_host_port(self):
+        """폼의 웹 포트 분리가 켜져 있으면 (웹 주소, 웹 포트), 아니면 None.
+
+        0.8.0부터 웹 페이지·상태 스트림·모델 제어는 웹 리스너로 가고
+        API(/v1 등)는 원래 포트로 간다. GUI의 스트림/언로드/가격은 웹 쪽이다.
+        """
+        inputs = getattr(self, "inputs", {}) or {}
+        w = inputs.get(("server", "web-port"))
+        web_port = 0
+        if isinstance(w, QSpinBox):
+            web_port = w.value()
+        elif isinstance(w, QLineEdit):
+            try:
+                web_port = int(w.text().strip())
+            except ValueError:
+                web_port = 0
+        if web_port <= 0:
+            return None
+        web_host = "127.0.0.1"
+        wh = inputs.get(("server", "web-host"))
+        if isinstance(wh, QLineEdit):
+            t = wh.text().strip()
+            if t:
+                web_host = t
+        return web_host, int(web_port)
+
     def _status_host_port(self) -> tuple[str, int]:
-        """스트림 연결 대상 주소: 마지막으로 확인한 서버 주소를 쓴다."""
+        """스트림 연결 대상 주소: 웹 포트 분리가 있으면 웹 주소, 없으면 마지막 확인 주소."""
+        split = self._web_split_host_port()
+        if split is not None:
+            return split
         return self._server_host or "127.0.0.1", int(self._server_port or 8080)
 
     def _web_ui_url(self) -> str:
         """웹 UI 주소: 폼에 현재 입력된 호스트/포트를 쓰고, 없으면 기본값."""
         host = "127.0.0.1"
         port = 8080
-        w = self.inputs.get(("server", "host"))
+        inputs = getattr(self, "inputs", {}) or {}
+        w = inputs.get(("server", "host"))
         if isinstance(w, QLineEdit):
             t = w.text().strip()
             if t:
                 host = t
-        w = self.inputs.get(("server", "port"))
+        w = inputs.get(("server", "port"))
         if isinstance(w, QSpinBox):
             port = w.value()
         elif isinstance(w, QLineEdit):
@@ -371,6 +401,10 @@ class StatusPanelMixin:
                 port = int(w.text().strip())
             except ValueError:
                 pass
+        split_fn = getattr(self, "_web_split_host_port", None)
+        split = split_fn() if callable(split_fn) else None
+        if split is not None:
+            host, port = split
         return f"http://{host}:{port}/"
 
     def _open_web_ui(self):
@@ -415,6 +449,27 @@ class StatusPanelMixin:
                 f"언로드 요청 완료(HTTP {code})" if code == 200
                 else f"언로드 응답: {payload.get('body') or payload}", 8000)
         self._set_connection_status("연결: 수신 중", "ok")
+
+    def _on_cache_clear(self):
+        """캐시 비우기 버튼(설정 탭): 대화 캐시를 비운다(0.8.0 POST /v1/cache/clear)."""
+        host, port = self._status_host_port()
+        key = self.api_key_edit.text().strip()
+        btn = getattr(self, "cache_btn", None)
+        if btn is not None:
+            btn.setEnabled(False)
+            btn.setText("지우는 중…")
+        self.ctrl.clear_cache(host, port, key)
+
+    def _on_cache_cleared(self, payload):
+        btn = getattr(self, "cache_btn", None)
+        if btn is not None:
+            btn.setEnabled(True)
+            btn.setText("캐시 비우기")
+        if isinstance(payload, dict):
+            code = payload.get("code")
+            self.statusBar().showMessage(
+                "대화 캐시를 비웠습니다" if code == 200
+                else f"캐시 비우기 응답: {payload.get('body') or payload}", 8000)
 
     def _on_stream_status(self, status: str):
         text = str(status or "")

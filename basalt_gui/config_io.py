@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import shutil
 import socket
 import subprocess
@@ -94,7 +95,8 @@ MEMORY_LEAN = {
     ("engine", "pool-workers"): 4,
 }
 
-FOUR_BIT_KV = {"nvfp4", "q4_0", "k8v4", "k8v5"}
+# 0.8.0부터 q4_0은 Qwen4·Flash-Next에서 제거됐다(nvfp4의 다른 철자). 남아 있으면 경고한다.
+FOUR_BIT_KV = {"nvfp4", "k8v4", "k8v5"}
 
 # 다른 컴퓨터에서도 안전하게 권할 수 있는 공식 기본값/보편적인 선택만 모은다.
 # 메모리 크기처럼 컴퓨터마다 달라지는 항목(resident-budget-gib, pool-workers 등)은
@@ -112,6 +114,9 @@ UNIVERSAL_RECOMMENDATIONS = {
     ("server", "host"): "127.0.0.1",
     ("server", "port"): 8080,
     ("server", "open"): False,
+    ("server", "max-loaded-models"): 1,
+    ("server", "max-queue"): 0,
+    ("server", "queue-timeout"): 0.0,
 }
 
 
@@ -248,6 +253,10 @@ _NUMERIC_FIELDS = {
     ("engine", "pool-workers"): "int",
     ("engine", "stall-seconds"): "int",
     ("server", "port"): "int",
+    ("server", "web-port"): "int",
+    ("server", "max-loaded-models"): "int",
+    ("server", "max-queue"): "int",
+    ("server", "queue-timeout"): "float",
 }
 
 
@@ -444,13 +453,21 @@ def _list_files(root: str | Path, subdir: str, pattern: str) -> list[str]:
     return sorted(out)
 
 
+def _is_later_pack_part(name: str) -> bool:
+    """여러 파일로 나뉜 팩의 1번이 아닌 파트(NAME-02.basalt 등)인지(0.8.0부터)."""
+    match = re.search(r"-(\d{2})\.basalt$", str(name or ""), re.IGNORECASE)
+    return bool(match and match.group(1) != "01")
+
+
 def list_models(root: str | Path) -> list[str]:
     """root/models 폴더 아래의 *.basalt 모델 팩을 정렬된 상대경로 문자열로 돌려준다.
 
     반환 예: ["models/qwen-coder-30b.basalt", ...] (항상 / 구분자, models/ 접두어).
     폴더가 없거나 읽을 수 없으면 빈 목록. 파일만 세고 폴더는 제외한다.
+    나뉜 팩은 1번 파트(NAME-01.basalt)만 돌려준다(0.8.0부터 엔진이 1번만 받는다).
     """
-    return _list_files(root, "models", "*.basalt")
+    return [p for p in _list_files(root, "models", "*.basalt")
+            if not _is_later_pack_part(p)]
 
 
 def list_profiles(root: str | Path) -> list[str]:
@@ -495,9 +512,31 @@ def validate(cfg: dict) -> list[str]:
         eng = {}
     budget = _safe_int(eng.get("resident-budget-gib", 0) or 0)
 
-    if kv in FOUR_BIT_KV:
+    if kv == "q4_0":
+        out.append("kv=q4_0은 0.8.0에서 Qwen4·Flash-Next에서 제거됐습니다. "
+                   "같은 값을 쓰는 nvfp4로 바꾸세요.")
+    elif kv in FOUR_BIT_KV:
         out.append("선택한 KV는 4-bit 계열입니다. --kv-resident 옵션과는 함께 쓸 수 없습니다"
                    "(이 도구에는 kv-resident 설정이 없어 해당 없음).")
+    if "kv-pool" in m:
+        kv_pool = m.get("kv-pool")
+        if kv_pool is False or kv_pool == "off":
+            out.append("kv-pool=false(off)는 0.8.0에서 제거됐습니다. "
+                       "true(on)나 \"full\", 토큰 수로 바꾸세요.")
+        elif kv_pool is True or kv_pool == "on":
+            pass
+        elif kv_pool == "full":
+            out.append("kv-pool=full: 슬롯마다 컨텍스트 전체를 시작부터 확보합니다. "
+                       "시작이 무겁고 전문가 캐시가 줄어들 수 있습니다.")
+        elif isinstance(kv_pool, int) and not isinstance(kv_pool, bool) and kv_pool >= 0:
+            out.append("kv-pool에 토큰 수가 적혀 있습니다. 시작부터 그만큼의 KV를 확보하므로 "
+                       "전문가 캐시가 줄고, 너무 크면 시작이 거부될 수 있습니다.")
+        elif isinstance(kv_pool, str) and re.fullmatch(r"\d+(\.\d+)?[kKmM]?", kv_pool.strip()):
+            out.append("kv-pool에 토큰 수가 적혀 있습니다. 시작부터 그만큼의 KV를 확보하므로 "
+                       "전문가 캐시가 줄고, 너무 크면 시작이 거부될 수 있습니다.")
+        else:
+            out.append(f"kv-pool 값이 잘못됐습니다: {kv_pool!r} "
+                       "(true, \"full\" 또는 토큰 수여야 합니다).")
     if spec in (0, 1):
         out.append(f"spec={spec}: 예측 드래프터를 로드하지 않습니다. "
                    "생성 속도가 느려질 수 있습니다.")
@@ -515,7 +554,39 @@ def validate(cfg: dict) -> list[str]:
     host = server.get("host")
     if host not in ("127.0.0.1", "localhost"):
         out.append(f"서버 주소가 {host}입니다. 외부에서 접근될 수 있어 보안에 주의하세요.")
+    web_port = server.get("web-port")
+    if server.get("web-host") and not web_port:
+        out.append("web-host만 있고 web-port가 없습니다. 서버가 시작을 거부합니다.")
+    if web_port is not None:
+        web_port_value = _safe_int(web_port)
+        api_port = _safe_int(server.get("port", 8080) or 8080)
+        if web_port_value == api_port:
+            out.append("web-port가 port와 같습니다. 웹 포트 분리는 서로 다른 포트여야 합니다.")
+        elif not (1 <= web_port_value <= 65535):
+            out.append(f"web-port가 {web_port!r}이라 잘못됐습니다(1~65535여야 합니다).")
+    max_loaded = server.get("max-loaded-models")
+    if max_loaded is not None:
+        max_loaded_value = _safe_int(max_loaded)
+        model_count = len(models) if isinstance(models, list) else 0
+        if max_loaded_value < 1:
+            out.append("max-loaded-models는 1 이상이어야 합니다. 비우려면 이 항목을 지우세요.")
+        elif max_loaded_value > 1 and model_count < 2:
+            out.append("max-loaded-models가 2 이상인데 설정된 모델이 1개뿐입니다. "
+                       "서로 다른 카드를 쓰는 모델이 2개 이상 있어야 시작됩니다.")
+    max_queue = server.get("max-queue")
+    if max_queue is not None and _safe_int(max_queue) < 0:
+        out.append("max-queue는 0 이상이어야 합니다(0 = 제한 없음).")
+    queue_timeout = server.get("queue-timeout")
+    if queue_timeout is not None:
+        try:
+            if float(queue_timeout) < 0:
+                out.append("queue-timeout은 0 이상이어야 합니다(0 = 제한 없음).")
+        except (TypeError, ValueError):
+            out.append(f"queue-timeout 값이 잘못됐습니다: {queue_timeout!r}")
     model_path = str(m.get("model", ""))
+    if _is_later_pack_part(model_path):
+        out.append("여러 파일로 나뉜 팩은 1번 파트(-01)만 고를 수 있습니다: "
+                   f"{model_path}")
     if model_path:
         direct = BASALT_ROOT / model_path
         absolute = Path(model_path)

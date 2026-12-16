@@ -271,6 +271,59 @@ class ValidateTest(TempDirCase):
         warnings = config_io.validate({"models": [], "engine": "x", "server": 3})
         self.assertTrue(warnings)
 
+    def test_q4_0_kv_warns_removed_in_0_8(self):
+        cfg = _healthy_cfg()
+        cfg["models"][0]["kv"] = "q4_0"
+        warnings = config_io.validate(cfg)
+        self.assertTrue(any("q4_0" in w and "nvfp4" in w for w in warnings), warnings)
+
+    def test_kv_pool_values_warn(self):
+        cfg = _healthy_cfg()
+        cfg["models"][0]["kv-pool"] = False
+        self.assertTrue(any("kv-pool=false" in w for w in config_io.validate(cfg)))
+        cfg["models"][0]["kv-pool"] = "full"
+        self.assertTrue(any("kv-pool=full" in w for w in config_io.validate(cfg)))
+        cfg["models"][0]["kv-pool"] = "32k"
+        self.assertTrue(any("토큰 수" in w for w in config_io.validate(cfg)))
+        cfg["models"][0]["kv-pool"] = "아무거나"
+        self.assertTrue(any("kv-pool 값이 잘못" in w for w in config_io.validate(cfg)))
+        cfg["models"][0]["kv-pool"] = True
+        self.assertFalse(any("kv-pool" in w for w in config_io.validate(cfg)))
+
+    def test_later_pack_part_warns(self):
+        (self.dir / "models" / "pack-02.basalt").write_bytes(b"x")
+        warnings = config_io.validate(_healthy_cfg("models/pack-02.basalt"))
+        self.assertTrue(any("1번 파트" in w for w in warnings), warnings)
+        (self.dir / "models" / "pack-01.basalt").write_bytes(b"x")
+        warnings = config_io.validate(_healthy_cfg("models/pack-01.basalt"))
+        self.assertFalse(any("1번 파트" in w for w in warnings), warnings)
+
+    def test_web_split_and_queue_warnings(self):
+        cfg = _healthy_cfg()
+        cfg["server"]["web-host"] = "127.0.0.1"
+        self.assertTrue(any("web-host만 있고" in w for w in config_io.validate(cfg)))
+        cfg["server"].pop("web-host")
+        cfg["server"]["web-port"] = 8080
+        self.assertTrue(any("port와 같습니다" in w for w in config_io.validate(cfg)))
+        cfg["server"]["web-port"] = 8090
+        cfg["server"]["max-loaded-models"] = 2
+        self.assertTrue(any("모델이 1개뿐" in w for w in config_io.validate(cfg)))
+        cfg["server"]["max-loaded-models"] = 0
+        self.assertTrue(any("1 이상" in w for w in config_io.validate(cfg)))
+        cfg["server"]["max-queue"] = -1
+        self.assertTrue(any("max-queue는 0 이상" in w for w in config_io.validate(cfg)))
+
+    def test_new_server_numbers_coerced_on_load(self):
+        cfg = _healthy_cfg()
+        cfg["server"].update({
+            "web-port": "8090", "max-loaded-models": "1",
+            "max-queue": "10", "queue-timeout": "30",
+        })
+        loaded, _had_bom = config_io.load(self.write_json("c.json", cfg))
+        self.assertEqual(loaded["server"]["web-port"], 8090)
+        self.assertEqual(loaded["server"]["queue-timeout"], 30.0)
+        self.assertIsInstance(loaded["server"]["queue-timeout"], float)
+
 
 class PathHelpersTest(unittest.TestCase):
     def test_get_path_nested_and_missing(self):
@@ -310,6 +363,14 @@ class ListFilesTest(TempDirCase):
         (models / "dir.basalt").mkdir()
         self.assertEqual(config_io.list_models(self.dir),
                          ["models/a.basalt", "models/b.basalt"])
+
+    def test_list_models_excludes_later_pack_parts(self):
+        models = self.dir / "models"
+        models.mkdir()
+        for name in ("pack-01.basalt", "pack-02.basalt", "pack-03.basalt", "plain.basalt"):
+            (models / name).write_bytes(b"x")
+        self.assertEqual(config_io.list_models(self.dir),
+                         ["models/pack-01.basalt", "models/plain.basalt"])
 
     def test_list_models_missing_dir(self):
         self.assertEqual(config_io.list_models(self.dir), [])

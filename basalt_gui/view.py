@@ -51,13 +51,31 @@ from .window_state import (
     _gui_log_path, _load_window_geometry,
     _save_table_widths, _save_window_geometry,
 )
-from .fields import FIELDS, MODEL_PATH, PROFILE_PATH, SECTIONS, Field, _field_tooltip
+from .fields import (
+    FIELDS, KV_POOL_PATH, MODEL_PATH, PROFILE_PATH, SECTIONS, Field, _field_tooltip,
+)
 
 
 POLL_INTERVAL_MS = 2000              # 시작 후 헬스 폴링 간격
 POLL_MAX_TICKS = 45                  # 2초 × 45 = 90초
 # MACHINE_OPTIMAL 벤치마크를 측정한 기준 PC 사양(추천 문구에 표시한다).
 REFERENCE_SPEC_TEXT = "Ryzen 5 9600X · RTX 5060 8GB · RAM 32GB"
+
+
+def _kv_pool_value(text):
+    """KV 풀 입력칸 글자를 설정값(True/'full'/토큰 수)으로 바꾼다(0.8.0 신설 항목)."""
+    t = str(text or "").strip()
+    low = t.lower()
+    if low in ("on", "true"):
+        return True
+    if low == "full":
+        return "full"
+    if t.lstrip("-").isdigit():
+        try:
+            return int(t)
+        except ValueError:
+            return t
+    return t
 
 class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin, QMainWindow):
     def __init__(self, controller: Controller, path: str):
@@ -264,9 +282,20 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         server_col.setSpacing(8)
         conn_row = QHBoxLayout()
         conn_row.setSpacing(8)
+        conn_row2 = QHBoxLayout()
+        conn_row2.setSpacing(8)
+        # 첫 줄은 자주 쓰는 주소/포트만, 둘째 줄은 0.8.0 신설 항목을 둔다(한 줄이 너무 길어지는 것 방지).
+        _server_first = {("server", "host"), ("server", "port"), ("server", "open")}
+        _server_widths = {
+            ("server", "host"): 160, ("server", "port"): 110,
+            ("server", "web-host"): 120, ("server", "web-port"): 70,
+            ("server", "max-loaded-models"): 60, ("server", "max-queue"): 80,
+            ("server", "queue-timeout"): 80,
+        }
         for f in FIELDS:
             if f.path[:1] != ("server",):
                 continue
+            row = conn_row if f.path in _server_first else conn_row2
             label = QLabel(f.label)
             label.setToolTip(_field_tooltip(f))
             w = self._make_input(f)
@@ -276,23 +305,23 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
             if f.kind == "check":
                 w.setText(f.label)
                 w.setToolTip(_field_tooltip(f))
-                conn_row.addWidget(w)
+                row.addWidget(w)
             else:
-                conn_row.addWidget(label)
+                row.addWidget(label)
                 self._field_labels[f.path] = label
-                if f.path == ("server", "host"):
-                    w.setFixedWidth(160)
-                elif f.path == ("server", "port"):
-                    w.setFixedWidth(110)
-                conn_row.addWidget(w)
+                if f.path in _server_widths:
+                    w.setFixedWidth(_server_widths[f.path])
+                row.addWidget(w)
         conn_row.addStretch(1)
+        conn_row2.addStretch(1)
         server_col.addLayout(conn_row)
+        server_col.addLayout(conn_row2)
 
         action_row = QHBoxLayout()
         action_row.setSpacing(8)
         self.start_btn = QPushButton("서버 시작")
         self.start_btn.setToolTip(
-            "Basalt 설치 폴더의 basalt-serve.bat을 백그라운드로 실행합니다.\n"
+            "Basalt 설치 폴더의 서버(basalt.exe serve)를 콘솔 창 없이 백그라운드로 실행합니다.\n"
             "모델 로드에 수십 초가 걸리며, 상태가 '실행 중'으로 바뀌면 자동 갱신됩니다.")
         _set_button_icon(self.start_btn, QStyle.StandardPixmap.SP_MediaPlay, "서버 시작")
         self.start_btn.clicked.connect(self._on_start_server)
@@ -327,6 +356,15 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                          "모델 언로드")
         self.unload_btn.clicked.connect(self._on_unload)
         action_row.addWidget(self.unload_btn)
+        self.cache_btn = QPushButton("캐시 비우기")
+        self.cache_btn.setProperty("flat", "true")
+        self.cache_btn.setToolTip("대화 캐시(RAM+디스크)를 비웁니다(POST /v1/cache/clear).\n"
+                                   "실행 중인 요청은 건드리지 않습니다.\n"
+                                   "다음 요청은 처음부터 다시 읽습니다.")
+        _set_button_icon(self.cache_btn, QStyle.StandardPixmap.SP_DialogResetButton,
+                         "대화 캐시 비우기")
+        self.cache_btn.clicked.connect(self._on_cache_clear)
+        action_row.addWidget(self.cache_btn)
         action_row.addStretch(1)
         server_col.addLayout(action_row)
         outer.addWidget(server_box)
@@ -682,6 +720,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self.ctrl.state_update.connect(self._on_state_update)
         self.ctrl.log_line.connect(self._on_log_line)
         self.ctrl.unloaded.connect(self._on_unloaded)
+        self.ctrl.cache_cleared.connect(self._on_cache_cleared)
         self.ctrl.pricing_saved.connect(self._on_pricing_saved)
         self.ctrl.totals_reset.connect(self._on_totals_reset)
         self.ctrl.stream_status.connect(self._on_stream_status)
@@ -771,7 +810,11 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
 
     def _set_widget(self, w: QWidget, f: Field, v):
         if isinstance(w, QLineEdit):
-            w.setText("" if v is None else str(v))
+            if f.path == KV_POOL_PATH:
+                # True는 칸에 on으로 보여준다. False(0.8.0에서 제거된 값)도 그대로 보존해 보인다.
+                w.setText("on" if v is True else "" if v is None else "false" if v is False else str(v))
+            else:
+                w.setText("" if v is None else str(v))
         elif isinstance(w, QComboBox):
             if f.path in (MODEL_PATH, PROFILE_PATH):
                 # 팩/프로필 목록은 전용 sync 함수가 다시 만들므로 여기서 지우지 않는다.
@@ -855,6 +898,14 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                 val = round(w.value(), 2)
             else:
                 val = w.value()
+            if f.path == KV_POOL_PATH:
+                val = _kv_pool_value(val)
+                if val == "":
+                    # 비우면 항목 자체를 지운다(기본값 on으로 동작). 빈 문자열을 쓰면 서버가 거부한다.
+                    first = cfg.get("models", [{}])[0] if isinstance(cfg.get("models"), list) else {}
+                    if isinstance(first, dict):
+                        first.pop("kv-pool", None)
+                    continue
             # 원본 파일에 없던 경로는 중립 기본값일 때 넣지 않는다(기본값이 새로 생기지 않음).
             # 프리셋/추천으로 값을 바꾸면 중립값이 아니어서 정상 기록된다.
             if f.path not in self._orig_paths and val == neutral.get(f.kind):
@@ -1108,7 +1159,8 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         if w is None:
             return None
         if isinstance(w, QLineEdit):
-            return w.text().strip()
+            text = w.text().strip()
+            return _kv_pool_value(text) if path == KV_POOL_PATH else text
         if isinstance(w, QComboBox):
             return w.currentText()
         if isinstance(w, QCheckBox):

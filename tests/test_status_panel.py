@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from basalt_gui import status_panel
+from basalt_gui import fields, status_panel
 
 
 class DummyPanel:
@@ -22,6 +22,20 @@ class WebUiUrlTest(unittest.TestCase):
     def test_default_url(self):
         self.assertEqual(status_panel.StatusPanelMixin._web_ui_url(DummyPanel()),
                          "http://127.0.0.1:8080/")
+
+
+class Fields08Test(unittest.TestCase):
+    def test_new_0_8_fields_exist(self):
+        paths = {f.path for f in fields.FIELDS}
+        for path in (("models", 0, "kv-pool"), ("server", "web-host"),
+                     ("server", "web-port"), ("server", "max-loaded-models"),
+                     ("server", "max-queue"), ("server", "queue-timeout")):
+            self.assertIn(path, paths)
+
+    def test_q4_0_removed_from_kv_options(self):
+        kv_field = next(f for f in fields.FIELDS if f.path == ("models", 0, "kv"))
+        self.assertNotIn("q4_0", kv_field.opts)
+        self.assertIn("nvfp4", kv_field.opts)
 
 
 if __name__ == "__main__":

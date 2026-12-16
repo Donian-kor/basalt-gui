@@ -18,6 +18,7 @@ Signal 페이로드:
 - state_update: /api/state/stream 의 state 프레임(JSON dict). 서버 상태 패널 갱신용
 - log_line: /api/logs/stream 의 로그 한 줄(문자열)
 - unloaded: POST /v1/unload 결과 dict
+- cache_cleared: POST /v1/cache/clear 결과 dict (0.8.0 신설 라우트)
 - pricing_saved: POST api/pricing 결과 dict({"status": "ok"/"error", ...})
 - totals_reset: POST api/totals-reset 결과 dict({"status": "ok"/"error", ...})
 """
@@ -30,6 +31,7 @@ import os
 import re
 import socket
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime
@@ -102,9 +104,22 @@ def _restore_payload(path: str, backup: str) -> dict:
 
 
 # -- 서버 시작/끄기 (기능 2) ------------------------------------------------
-# 서버는 항상 설치 폴더(BASALT_ROOT)의 배치 파일로 띄운다. GUI가 어떤 설정 파일을
-# 열고 있든 서버가 읽는 것은 기본 설정 파일이다.
+# 서버는 항상 설치 폴더(BASALT_ROOT)에서 띄운다. GUI가 어떤 설정 파일을 열고 있든
+# 서버가 읽는 것은 기본 설정 파일이다.
+#
+# 콘솔 창 문제의 구조: 콘솔 앱은 콘솔 없는 부모에서 시작하면 Windows가 새 콘솔을
+# 자동 배정해 창이 뜬다(basalt.exe가 내부에서 띄우는 serve.server가 그 예). 해법은
+# 트리 전체가 공유할 콘솔을 미리 만들고 창을 안 보이게 하는 것:
+#   1순위(inherit): GUI가 AllocConsole로 자기 콘솔을 확보→즉시 SW_HIDE→서버를 평범하게
+#     띄우면 자식이 그 숨겨진 콘솔을 태어나자마자 상속한다(창 0초).
+#   폴백(new): GUI에 보이는 콘솔이 있으면(터미널 실행) 별도 콘솔을 CREATE_NEW_CONSOLE로
+#     만들고 타이틀로 찾아 숨긴다(수백 ms 번쩍임 가능).
+# 배치는 수동 실행용으로 남아 있다(끄기 로직은 양쪽 모두 인식).
 _SERVE_BAT = config_io.BASALT_ROOT / "basalt-serve.bat"
+
+# 한글 웹 UI 패치 스크립트(배치의 1단계와 동일). 없거나 실패해도 서버는 계속 시작한다.
+_KO_PATCH_SCRIPT = Path(r"C:\Users\donian\Desktop\Donian_SourceCode\basalt-ko-patch\apply.py")
+_KO_PATCH_TIMEOUT = 120.0  # 패치 적용 상한(초). 넘기면 실패로 보고 서버 시작은 이어간다.
 
 # 끄기 작업 중단 신호: shutdown()이 설정하면 워커가 다음 단계에서 그만둔다.
 _OP_CANCEL = threading.Event()
@@ -237,14 +252,100 @@ def _basalt_version_payload(host: str, port: int) -> str:
     return _installed_basalt_version()
 
 
-def _start_command() -> tuple[list[str], str, int]:
-    """서버 시작 명령 구성. (명령 목록, 작업 폴더, creationflags)를 돌려준다.
+def _console_title() -> str:
+    """폴백 콘솔(cmd 껍데기)의 타이틀. GUI 프로세스마다 고유해야 FindWindow가 정확히 잡는다."""
+    return f"BasaltGuiServer-{os.getpid()}"
 
-    DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP: 콘솔 창 없이 독립 프로세스로
-    띄워 GUI를 닫아도 서버가 같이 죽지 않게 한다.
+
+def _prepare_hidden_console() -> bool:
+    """서버 트리가 공유할 숨겨진 콘솔을 GUI 프로세스에 확보한다.
+
+    True면 이후 Popen은 CREATE_NEW_CONSOLE 없이 띄운다: 자식(basalt.exe →
+    serve.server → 엔진)이 GUI의 숨겨진 콘솔을 태어나자마자 상속하므로 창이 0초다.
+    False면 폴백: 별도 콘솔을 만들어 타이틀로 즉시 숨긴다(수백 ms 번쩍임 가능).
+
+    이미 숨겨진 콘솔이 있으면 재사용한다(두 번째 시작 클릭 등). 보이는 콘솔이
+    있으면(터미널에서 GUI 실행) 서버 출력이 그 터미널로 흐르지 않게 폴백을 쓴다.
     """
-    return (["cmd.exe", "/c", str(_SERVE_BAT)], str(config_io.BASALT_ROOT),
-            subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+    try:
+        import ctypes
+        u32 = ctypes.windll.user32
+        k32 = ctypes.windll.kernel32
+        hwnd = k32.GetConsoleWindow()          # GetConsoleWindow는 kernel32 함수다
+        if hwnd and not u32.IsWindowVisible(hwnd):
+            return True                       # 이미 숨겨진 내 콘솔 재사용
+        if not hwnd and k32.AllocConsole():
+            hwnd = k32.GetConsoleWindow()
+            if hwnd:
+                u32.ShowWindow(hwnd, 0)       # SW_HIDE — 창이 태어나자마자 숨김
+            return True
+    except Exception:  # noqa: BLE001 - 확보 실패는 폴백으로 이어진다
+        pass
+    return False
+
+
+def _start_command(hidden_console: bool) -> tuple[str, str, int]:
+    """서버 시작 명령 구성. (전체 명령줄 문자열, 작업 폴더, creationflags)를 돌려준다.
+
+    hidden_console=True면 GUI의 숨겨진 콘솔을 상속시키는 평범한 시작이다.
+    False면 cmd 껍데기에 고유 타이틀을 입혀 CREATE_NEW_CONSOLE로 bin\\basalt.exe를
+    띄운다 — 호출자가 _hide_console_window로 타이틀을 찾아 즉시 숨긴다.
+    GUI를 닫아도 서버는 산다(콘솔 프로세스는 부모 종료와 무관하게 살아남는다).
+    작업 폴더는 배치의 `cd /d %~dp0`와 동일하게 BASALT_ROOT이다.
+
+    명령줄은 원시 문자열로 조립한다: list 형식이면 내부 따옴표가 \\\"로 깨져
+    cmd가 경로를 잘못 해석한다. /c "..." 형식은 첫·끝 따옴표를 Strip하고
+    사이를 그대로 실행하므로 exe 경로에 공백이 있어도 안전하다.
+    """
+    exe = config_io.BASALT_ROOT / "bin" / "basalt.exe"
+    if hidden_console:
+        cmdline = f'"{exe}" serve --config basalt_config.json'
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        cmdline = (f'cmd.exe /c "title {_console_title()}&& "{exe}" '
+                   f'serve --config basalt_config.json"')
+        flags = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
+    return (cmdline, str(config_io.BASALT_ROOT), flags)
+
+
+def _hide_console_window(title: str, timeout: float = 8.0) -> None:
+    """타이틀로 콘솔 창을 찾아 즉시 숨긴다(SW_HIDE). 못 찾으면 그냥 둔다.
+
+    시작 워커 스레드에서 최대 timeout초 블록된다(모델 로드가 수십 초라 무해).
+    실패해도 서버 시작 자체는 계속된다 — 창만 보일 뿐이다.
+    주의: Windows Terminal이 기본 터미널이면 창 전체(다른 탭 포함)가 숨겨진다.
+    """
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            hwnd = user32.FindWindowW(None, title)
+            if hwnd:
+                user32.ShowWindow(hwnd, 0)  # SW_HIDE
+                return
+            time.sleep(0.04)
+    except Exception:  # noqa: BLE001 - 숨기기 실패가 서버 시작을 막으면 안 된다
+        pass
+
+
+def _apply_ko_patch() -> None:
+    """한글 웹 UI 패치를 적용한다(배치의 [1/2] 단계와 동일).
+
+    실패·타임아웃은 무시하고 서버 시작을 이어간다(배치도 실패 시 엔진은 계속 시작함).
+    콘솔 없는 GUI에서 창이 뜨지 않도록 CREATE_NO_WINDOW로 실행한다.
+    """
+    if not _KO_PATCH_SCRIPT.is_file():
+        return
+    python = sys.executable or "python"
+    try:
+        subprocess.run([python, "-X", "utf8", str(_KO_PATCH_SCRIPT), "apply"],
+                       cwd=str(config_io.BASALT_ROOT), timeout=_KO_PATCH_TIMEOUT,
+                       creationflags=subprocess.CREATE_NO_WINDOW,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 # -- 서버 상태 스트림(기능 3) ------------------------------------------------
@@ -556,6 +657,18 @@ def _unload_payload(host: str, port: int, api_key: str = "") -> dict:
     return {"status": "ok", "code": getattr(r, "status", 200), "body": body[:800]}
 
 
+def _cache_clear_payload(host: str, port: int, api_key: str = "") -> dict:
+    """POST /v1/cache/clear 로 대화 캐시를 비우게 한다(0.8.0 신설 라우트)."""
+    url = f"http://{host}:{port}/v1/cache/clear"
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    req = Request(url, data=b"{}", headers=headers, method="POST")
+    with urlopen(req, timeout=15) as r:
+        body = r.read().decode("utf-8", "replace")
+    return {"status": "ok", "code": getattr(r, "status", 200), "body": body[:800]}
+
+
 def _post_json_payload(host: str, port: int, path: str, body: dict,
                        api_key: str = "") -> dict:
     """JSON POST 공통 처리. HTTP 오류는 서버 메시지를 담은 error dict로 돌려준다."""
@@ -591,16 +704,26 @@ def _totals_reset_payload(host: str, port: int, api_key: str = "") -> dict:
 
 def _start_payload() -> dict:
     """서버를 백그라운드로 띄우고 즉시 돌아온다(모델 로드는 수십 초, 폴링은 뷰 몫)."""
-    if not _SERVE_BAT.exists():
-        raise RuntimeError(f"서버 시작 스크립트를 찾을 수 없습니다: {_SERVE_BAT}")
-    cmd, cwd, flags = _start_command()
+    root = config_io.BASALT_ROOT
+    exe = root / "bin" / "basalt.exe"
+    if not exe.is_file():
+        raise RuntimeError(f"서버 실행 파일을 찾을 수 없습니다: {exe}")
+    config_path = root / "basalt_config.json"
+    if not config_path.is_file():
+        raise RuntimeError(f"설정 파일을 찾을 수 없습니다: {config_path}")
+    _apply_ko_patch()  # 배치의 [1/2] 단계와 동일: 실패해도 서버는 계속 시작한다
+    hidden = _prepare_hidden_console()
+    cmd, cwd, flags = _start_command(hidden)
     try:
         subprocess.Popen(cmd, cwd=cwd, creationflags=flags,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)
     except OSError as e:
         raise RuntimeError(f"서버 시작 실패: {e}") from e
-    return {"status": "launched", "cmd": cmd, "cwd": cwd, "flags": int(flags)}
+    if not hidden:
+        _hide_console_window(_console_title())  # 폴백 콘솔을 즉시 숨긴다(수백 ms 번쩍임 가능)
+    return {"status": "launched", "mode": "inherit" if hidden else "new-title",
+            "cmd": cmd, "cwd": cwd, "flags": int(flags)}
 
 
 def _stop_payload(host: str, port: int, force: bool = False, pids: dict | None = None) -> dict:
@@ -690,6 +813,7 @@ class Controller(QObject):
     state_update = Signal(dict)      # /api/state/stream 의 state 프레임
     log_line = Signal(str)           # /api/logs/stream 의 로그 한 줄
     unloaded = Signal(dict)          # POST /v1/unload 결과
+    cache_cleared = Signal(dict)     # POST /v1/cache/clear 결과
     pricing_saved = Signal(dict)     # POST api/pricing 결과
     totals_reset = Signal(dict)      # POST api/totals-reset 결과
     stream_status = Signal(str)      # 스트림 연결 상태 문자열(라벨 표시용)
@@ -913,6 +1037,12 @@ class Controller(QObject):
     def unload_model(self, host: str, port: int, api_key: str = "") -> bool:
         """POST /v1/unload 로 모델을 내리게 한다(워커에서 실행)."""
         self._submit("unload", _unload_payload, self.unloaded,
+                     str(host), int(port), str(api_key or ""))
+        return True
+
+    def clear_cache(self, host: str, port: int, api_key: str = "") -> bool:
+        """POST /v1/cache/clear 로 대화 캐시를 비운다(워커에서 실행)."""
+        self._submit("cache_clear", _cache_clear_payload, self.cache_cleared,
                      str(host), int(port), str(api_key or ""))
         return True
 
