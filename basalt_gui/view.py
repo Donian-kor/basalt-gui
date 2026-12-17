@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import os
 import sys
+import time
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -99,6 +100,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self._close_after_save = False
         self._pending_after_save = None
         self._health_state = ""              # 마지막 헬스 결과(""/"ok"/"down"/...)
+        self._server_started_at: float | None = None  # 서버 시작 시각(Unix 초), 상태 프레임의 started
         self._server_op: str | None = None   # "starting"/"stopping"/"restarting"
         self._model_combo: QComboBox | None = None
         self._model_packs: list[str] = []
@@ -146,6 +148,10 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self._table_width_timer.setSingleShot(True)
         self._table_width_timer.setInterval(400)
         self._table_width_timer.timeout.connect(self._save_table_widths_now)
+        # 서버 경과 시간 표시: 30초마다 갱신(초 단위 표시가 아니라 분 단위라 충분).
+        self._uptime_timer = QTimer(self)
+        self._uptime_timer.setInterval(30000)
+        self._uptime_timer.timeout.connect(self._refresh_uptime_label)
 
         self._build()
         self._tables_ready = True  # 빌드 중 폭 설정은 저장을(trigger)하지 않는다
@@ -183,6 +189,14 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self.version_label.setAccessibleName("현재 Basalt 버전")
         title_col.addWidget(self.version_label)
         header_row.addLayout(title_col, 1)
+        self.server_uptime_label = QLabel("")
+        self.server_uptime_label.setObjectName("serverUptime")
+        self.server_uptime_label.setProperty("hint", "true")
+        self.server_uptime_label.setAccessibleName("서버 경과 시간")
+        self.server_uptime_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.server_uptime_label.setVisible(False)
+        self.server_uptime_label.setToolTip("서버가 시작된 시각부터 지금까지의 경과 시간입니다.")
+        header_row.addWidget(self.server_uptime_label)
         self.server_big_label = QLabel("● 서버 확인 중…")
         self.server_big_label.setObjectName("serverBadge")
         self.server_big_label.setAccessibleName("서버 상태")
@@ -1209,6 +1223,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
     def _accept_close(self, event):
         """실제로 닫기가 확정된 뒤에만 폴링과 스트림을 정리한다."""
         self._poll_timer.stop()
+        self._uptime_timer.stop()
         try:
             self.ctrl.stop_streams()
         except Exception:  # noqa: BLE001 - 정리 실패로 닫기를 막지 않는다
@@ -1396,6 +1411,28 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         # 동적 QSS 속성이 바뀐 뒤 배지 색을 다시 계산한다.
         self.server_big_label.style().unpolish(self.server_big_label)
         self.server_big_label.style().polish(self.server_big_label)
+        if state != "ok":
+            self._server_started_at = None
+        self._refresh_uptime_label()
+
+    def _refresh_uptime_label(self):
+        """헤더의 서버 경과 시간 라벨을 갱신한다(실행 중이 아니면 숨김)."""
+        label = self.server_uptime_label
+        if self._health_state != "ok" or self._server_started_at is None:
+            label.setVisible(False)
+            self._uptime_timer.stop()
+            return
+        elapsed = max(0, int(time.time() - self._server_started_at))
+        hours, minutes = divmod(elapsed // 60, 60)
+        if hours >= 24:
+            days, hours = divmod(hours, 24)
+            text = f"{days}일 {hours:02d}시 {minutes:02d}분간 서버 실행 중"
+        else:
+            text = f"{hours:02d}시 {minutes:02d}분간 서버 실행 중"
+        label.setText(text)
+        label.setVisible(True)
+        if not self._uptime_timer.isActive():
+            self._uptime_timer.start()
 
     def _on_health(self, state: str):
         self._health_state = str(state)

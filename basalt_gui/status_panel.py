@@ -535,6 +535,12 @@ class StatusPanelMixin:
             return
         self._last_state = data
         self._set_connection_status("연결: 수신 중", "ok")
+        # 서버 시작 시각(Unix 초)을 헤더 경과 시간에 반영한다.
+        started = data.get("started")
+        if isinstance(started, (int, float)) and not isinstance(started, bool) and started > 0:
+            self._server_started_at = float(started)
+        if self._health_state == "ok":
+            self._refresh_uptime_label()
         visible = self.tabs is not None and self.tabs.currentIndex() == 1
         self._render_state(data, force=visible)
 

@@ -44,6 +44,11 @@ QLabel#serverBadge[state="down"] {{
 QLabel#serverBadge[state="checking"] {{
     color: #92400E; background-color: #FEF3C7; border: 1px solid #FCD34D;
 }}
+QLabel#serverUptime {{
+    color: #475569;
+    font-size: 10pt;
+    font-weight: 600;
+}}
 /* 상태 탭 히어로: Stitch Light처럼 밝은 표면 + 은은한 테두리로 상태만 먼저 읽히게 */
 QGroupBox[hero="true"] {{
     border: 1px solid #E8EEF5;
