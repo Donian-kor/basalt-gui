@@ -2,7 +2,7 @@
 
 Basalt LLM 엔진의 설정 파일(`basalt_config.json`)을 GUI로 편집하고,
 서버 시작/끄기, 상태·로그 확인, 사용량(가격/누계) 관리, 벤치마크 실행과 결과
-확인(이력 저장)을 한곳에서 하는 도구입니다.
+확인(이력 저장)을 한곳에서 하는 도구입니다. **Basalt 0.8.0** 기준으로 동작합니다.
 
 ## 실행 방법
 
@@ -12,26 +12,39 @@ Basalt LLM 엔진의 설정 파일(`basalt_config.json`)을 GUI로 편집하고,
 PySide6가 필요합니다. Basalt 설치 폴더는 `BASALT_ROOT` 환경 변수, 후보 폴더의
 `bin\basalt.exe`, PATH 순으로 자동 탐색하며 찾지 못하면 `C:\basalt`를 기본값으로 씁니다.
 
-## 추천값(✓) 버튼 안내
+## 주요 기능
 
-- 이 PC가 추천값을 측정한 기준 사양(Ryzen 5 9600X · RTX 5060 8GB · RAM 32GB)과
-  같으면 ✓ 추천 버튼이 측정된 최적값을 적용합니다.
-- 다른 사양의 PC에서는 측정값을 적용하지 않고 공식 기본값만 추천합니다.
-  메모리 크기처럼 컴퓨터마다 달라지는 항목은 버튼이 비활성화되고, 그 이유를
-  툴팁에 표시합니다.
+- **설정 편집**: 모든 항목에 영문 키 첫 줄 + 한글 설명 툴팁. 바뀐 항목은 노란색으로 표시.
+  저장은 백업 후 원자적 쓰기(BOM 없는 UTF-8). 설정 파일에 없는 키는 보존합니다.
+- **서버 제어**: 시작/끄기/재시작(콘솔 창 없이 백그라운드), 모델 언로드, 대화 캐시 비우기.
+- **상태 대시보드**: KPI 카드·추세 그래프·슬롯 표·하드웨어 표·최근 요청 기록·로그 패널.
+  헤더에 Basalt 버전 자동 표시와 서버 경과 시간(`03시 34분간 서버 실행 중`) 표시.
+- **추천값(✓)**: 기준 사양(Ryzen 5 9600X · RTX 5060 8GB · RAM 32GB)과 같으면 측정된
+  최적값을, 다른 PC에서는 공식 기본값만 추천합니다. 컴퓨터마다 다른 항목은 버튼이 꺼집니다.
+- **로그**: 화면은 새 시작마다 깨끗하게, 파일(`%LOCALAPPDATA%\BasaltGui\basalt_gui.log`)은
+  이어서 기록합니다.
+
+## Basalt 0.8.0 지원 항목
+
+- 새 설정: `kv-pool`(KV 풀 바닥값), `web-host`/`web-port`(웹 포트 분리),
+  `max-loaded-models`(동시 모델), `max-queue`/`queue-timeout`(대기열 제한).
+- `kv=q4_0`은 제거된 값이라 선택지에서 빼고, 파일에 남아 있으면 경고합니다.
+- 여러 파일로 나뉜 팩(`NAME-01.basalt`…)은 1번 파트만 목록에 표시합니다.
+- 웹 포트 분리 시 상태 스트림·언로드·웹 UI 열기가 자동으로 웹 주소/포트로 전환됩니다.
+- 대화 캐시 비우기(`POST /v1/cache/clear`) 버튼을 설정 탭에서 제공합니다.
 
 ## 폴더 구조
 
 ```text
 basalt-gui.pyw     런처 (PySide6 확인, 후보 인터프리터 탐색)
 basalt_gui/        앱 패키지
-  config_io.py       설정 모델: 로드/저장(원자적)/백업/검증/헬스체크 (Qt 무의존)
+  config_io.py       설정 모델: 로드/저장(원자적)/백업/검증/헬스체크/하드웨어 감지 (Qt 무의존)
   controller.py      컨트롤러: QThread 워커, SSE 스트림, 서버 시작/끄기, 벤치마크 실행
-  view.py            메인 창과 앱 진입점
+  view.py            메인 창과 앱 진입점(헤더: 버전·서버 경과 시간·상태 배지)
   status_panel.py    서버 상태 대시보드 탭: 지표/GPU/슬롯 카드 + 그래프 (믹스인)
   status_cards.py    대시보드 카드 빌더(지표·GPU·슬롯 카드)
   sparkline.py       미니 선그래프(스파크라인) 위젯과 시계열 버퍼
-  log_panel.py       로그 패널: 필터·파일 기록·티커 (믹스인, 상태 탭 하단)
+  log_panel.py       로그 패널: 필터·파일 기록 (믹스인, 상태 탭 하단)
   pricing_dialog.py  가격/누계 대화상자 (믹스인)
   bench_panel.py     벤치마크 탭 UI (믹스인)
   bench.py           벤치마크 로직: 명령 구성/출력 파싱/이력 보관 (Qt 무의존)
@@ -39,9 +52,9 @@ basalt_gui/        앱 패키지
   fields.py          설정 필드 정의(FIELDS)
   formatters.py      숫자·로그 표시 포맷터
   window_state.py    창 크기/위치, 표 열 너비 저장
-  ui_styles.py       Qt 스타일시트
+  ui_styles.py       Qt 스타일시트(Stitch Light)
   ui_widgets.py      작은 위젯 도우미
-tests/             config_io / controller 단위 테스트
+tests/             config_io / controller / status_panel 단위 테스트
 ```
 
 ## 테스트
@@ -51,4 +64,10 @@ tests/             config_io / controller 단위 테스트
 ```text
 python -m pytest tests/ -q
 python -m unittest discover -s tests
+```
+
+설정 검증은 Basalt 공식 도구로도 확인할 수 있습니다.
+
+```text
+C:\basalt\bin\basalt.exe config check C:\basalt\basalt_config.json
 ```
