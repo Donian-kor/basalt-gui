@@ -28,6 +28,7 @@ class Field:
 MODEL_PATH = ("models", 0, "model")  # 특수 처리: 찾아보기 버튼 + 발견 팩 드롭다운
 PROFILE_PATH = ("engine", "expert-profile-save")  # 특수 처리: 프로필 드롭다운 + 찾아보기
 KV_POOL_PATH = ("models", 0, "kv-pool")  # 0.8.0 신설: 값 형식이 섞여 있어 뷰에서 변환한다
+EXPERT_CACHE_PATH = ("engine", "expert-cache")  # 0.8.0 신설: 비우면 auto, 숫자면 그 개수를 정확히 쓴다
 
 
 FIELDS: list[Field] = [
@@ -118,6 +119,11 @@ FIELDS: list[Field] = [
           "엔진 자동값은 이 키를 설정 파일에 넣지 않을 때 쓰입니다.\n"
           "너무 크게 잡으면 RAM 부족으로 시작이 거절되거나 경고가 날 수 있습니다.",
           9, lo=0, hi=64),
+    Field(EXPERT_CACHE_PATH, "전문가 VRAM 캐시", "line",
+          "VRAM에 상주시킬 전문가 블록 수. 비워 두면 auto(가중치·세션·예비를 뺀 남는 VRAM에 들어가는 만큼)입니다.\n"
+          "숫자를 넣으면 그 개수를 정확히 씁니다(부족하면 시작이 거부됩니다 — 이 모델은 토큰 1개 처리에 320개 필요).\n"
+          "VRAM을 아끼려면 320(가장 느림)~640처럼 작게 잡으세요. 줄인 만큼 남는 VRAM은 KV(컨텍스트)에 돌아갑니다.\n"
+          "대신 전문가를 RAM·SSD에서 매 토큰 읽으므로 디코딩이 느려집니다.", None),
     Field(("engine", "checkpoint-pool-mib"), "체크포인트 풀 (MiB)", "int",
           "모든 슬롯의 체크포인트가 공유하는 고정 RAM 풀입니다(공식 기본값 4096MiB).\n"
           "풀을 넘기면 오래된 체크포인트부터 사라집니다.\n"
