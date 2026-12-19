@@ -386,7 +386,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                 continue
             label = QLabel(f.label)
             label.setProperty("fieldLabel", "true")
-            label.setFixedWidth(70)
+            label.setFixedWidth(80)
             label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             label.setToolTip(_field_tooltip(f))
             self._field_labels[f.path] = label
@@ -497,7 +497,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
             grid = QGridLayout(box)
             grid.setContentsMargins(8, 0, 8, 2)
             grid.setHorizontalSpacing(1)
-            grid.setVerticalSpacing(0)
+            grid.setVerticalSpacing(3)  # 항목 사이를 균일하게 띄운다
             for c in range(per_row):
                 base = c * 4
                 grid.setColumnMinimumWidth(base, 40)      # 라벨(내용에 맞게, 최대 82)
@@ -518,7 +518,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                 label.setProperty("fieldLabel", "true")  # 작은 글꼴(한 줄에 들어가게)
                 label.setWordWrap(True)  # 그래도 넘치면 앞부분이 잘리지 않고 2줄로 표시
                 label.setMinimumWidth(88)
-                label.setMaximumWidth(92)
+                label.setMaximumWidth(96)
                 label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 label.setToolTip(_field_tooltip(f))
                 grid.addWidget(label, r, base)
