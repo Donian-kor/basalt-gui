@@ -38,7 +38,8 @@ def _write_window_json(data: dict):
     try:
         path = _window_state_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".tmp"
+        # 두 인스턴스가 동시 저장해도 임시 파일이 겹쳐 JSON이 뒤섞이지 않게 PID를 붙인다.
+        tmp = f"{path}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f)
         os.replace(tmp, path)

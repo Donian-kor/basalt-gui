@@ -8,38 +8,43 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 
-# 후보 파이썬 인터프리터 경로들 (Basalt venv -> 일반 Python)
-_CANDIDATES = [
-    r"C:\basalt\.venv\Scripts\python.exe",
-    r"C:\Users\donian\AppData\Local\Python\bin\python.exe",
+# 후보 인터프리터 명령들(Basalt venv → 이 기계 사용자 경로 → py launcher → PATH).
+# 각 항목은 그대로 실행할 명령 리스트다(-c 검증과 재실행에 같은 리스트를 사용한다).
+_CANDIDATES: list[list[str]] = [
+    [r"C:\basalt\.venv\Scripts\python.exe"],
+    [r"C:\Users\donian\AppData\Local\Python\bin\python.exe"],
+    ["py", "-3"],   # Windows Python Launcher
+    ["python"],     # PATH에서 찾기
 ]
 
 
-def _find_executable() -> str | None:
-    """PySide6를 실행 가능한 인터프리터를 찾아 경로를 반환한다. 없으면 None."""
-    for path in _CANDIDATES:
-        if os.path.isfile(path):
-            try:
-                import subprocess
-                result = subprocess.run(
-                    [path, "-c", "import PySide6"],
-                    capture_output=True, timeout=10
-                )
-                if result.returncode == 0:
-                    return path
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+def _find_executable() -> list[str] | None:
+    """PySide6를 임포트할 수 있는 인터프리터 명령을 찾아 반환한다. 없으면 None."""
+    for cmd in _CANDIDATES:
+        try:
+            result = subprocess.run([*cmd, "-c", "import PySide6"],
+                                    capture_output=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            continue  # 파일 없음/실행 불가/타임아웃은 다음 후보로 넘어간다
+        if result.returncode == 0:
+            return cmd
     return None
 
 
-def _is_same_interpreter(exe: str) -> bool:
-    """후보 인터프리터가 현재 인터프리터와 같은 파일인지 확인한다.
+def _is_same_interpreter(cmd: list[str]) -> bool:
+    """찾은 인터프리터가 현재 프로세스와 같은 파일인지 확인한다.
 
+    py launcher·PATH 명령처럼 절대 경로가 아닌 후보는 비교할 수 없어 False로 둔다
+    (재실행 루프는 각 후보의 -c 검증이 이미 막는다).
     samefile이 OSError를 낼 수 있어(.pyw는 콘솔이 없어 조용히 죽는다)
     실패하면 정규화된 경로 문자열 비교로 대체한다.
     """
+    exe = cmd[0]
+    if not os.path.isabs(exe):
+        return False
     try:
         return os.path.samefile(exe, sys.executable)
     except OSError:
@@ -58,8 +63,7 @@ def _bootstrap():
             _show_missing_dialog()
             return 1
         # 여기까지 오면 exe는 항상 유효하다 → 자식 프로세스로 스크립트를 다시 실행.
-        import subprocess
-        args = [exe] + [os.path.abspath(__file__)] + sys.argv[1:]
+        args = [*exe, os.path.abspath(__file__)] + sys.argv[1:]
         try:
             result = subprocess.run(args)
             return result.returncode

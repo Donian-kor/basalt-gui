@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QEvent, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -354,6 +354,21 @@ class BenchPanelMixin:
         if keep:
             combo.setCurrentText(keep)
         combo.blockSignals(False)
+
+    def eventFilter(self, obj, event):
+        # 모델 목록 팝업(view()에 67행에서 설치한 필터)이 열리기 직전에
+        # models 폴더를 다시 읽어 실제 파일 목록을 보여준다.
+        # 다른 위젯(예: StatusPanelMixin의 스플리터)은 super()로 넘긴다.
+        combo = getattr(self, "bench_model_combo", None)
+        if (event.type() == QEvent.Type.Show
+                and combo is not None and obj is combo.view()
+                and not self._bench_models_refreshing):
+            self._bench_models_refreshing = True
+            try:
+                self._refresh_bench_models()
+            finally:
+                self._bench_models_refreshing = False
+        return super().eventFilter(obj, event)
 
     def _on_bench_run_clicked(self):
         model = self.bench_model_combo.currentText().strip()

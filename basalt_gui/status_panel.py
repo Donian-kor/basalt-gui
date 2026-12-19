@@ -510,19 +510,11 @@ class StatusPanelMixin:
                 refresh()
 
     def eventFilter(self, obj, event):
+        # 벤치 탭의 모델 콤보 팝업 갱신은 BenchPanelMixin.eventFilter가 담당한다
+        # (MainWindow MRO상 그 다음으로 이 클래스가 받는다). 여기선 스플리터만 본다.
         if (obj is getattr(self, "_splitter", None)
                 and event.type() == QEvent.Type.Resize):
             self._fit_status_splitter()
-        elif event.type() == QEvent.Type.Show:
-            # 벤치마크 모델 목록 팝업이 열리기 직전에 실제 파일 목록을 다시 읽는다.
-            combo = getattr(self, "bench_model_combo", None)
-            if (combo is not None and obj is combo.view()
-                    and not getattr(self, "_bench_models_refreshing", False)):
-                self._bench_models_refreshing = True
-                try:
-                    self._refresh_bench_models()
-                finally:
-                    self._bench_models_refreshing = False
         return super().eventFilter(obj, event)
 
     def _fit_status_splitter(self):

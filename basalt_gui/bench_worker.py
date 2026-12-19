@@ -84,6 +84,11 @@ class BenchWorker(QThread):
             return
         elapsed = bench.stamp() - started
         if self._cancelled:
+            # 취소돼도 진행 줄은 로그 파일로 남긴다(어디까지 돌았는지 확인용).
+            try:
+                bench.save_log("\n".join(lines))
+            except OSError as e:
+                self.line.emit(f"[안내] 취소 로그 저장 실패: {e}")
             self.failed.emit("벤치마크를 취소했습니다.")
             return
         # 1) 전체 출력 보관 + 파싱.
