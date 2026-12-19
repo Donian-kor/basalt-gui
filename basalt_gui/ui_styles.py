@@ -275,7 +275,8 @@ QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabl
     background-color: #F1F5F9; color: #94A3B8;
 }}
 QComboBox::drop-down {{ border: none; width: 24px; }}
-QSpinBox::up-button, QSpinBox::down-button {{ width: 16px; height: 14px; }}
+QSpinBox::up-button, QSpinBox::down-button,
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 16px; height: 13px; }}
 /* 스핀박스는 화살표(14+14px)가 들어갈 높이만 남기고 위아래 여백을 줄인다. */
 QSpinBox, QDoubleSpinBox {{ padding: 2px 6px; }}
 /* 설정 폼의 다단 압축 배치용 라벨: 좁은 칸에서도 한 줄에 들어가게 작게 그린다. */
