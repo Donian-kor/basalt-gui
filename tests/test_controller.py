@@ -76,6 +76,15 @@ class ParseSseFrameTest(unittest.TestCase):
 
 
 @unittest.skipUnless(controller is not None, "PySide6 없음")
+class JsonFromOutputTest(unittest.TestCase):
+    def test_plain_and_wrapped(self):
+        self.assertEqual(controller._json_from_output('{"a": 1}'), {"a": 1})
+        self.assertEqual(controller._json_from_output('log line\n{"a": 1}'), {"a": 1})
+        self.assertIsNone(controller._json_from_output("no json here"))
+        self.assertIsNone(controller._json_from_output(""))
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
 class ProcessSseFramesTest(unittest.TestCase):
     def _collect(self, payload: bytes):
         sock = _ChunkSock([payload])

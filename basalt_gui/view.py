@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 import sys
 import time
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QDialog,
     QDoubleSpinBox,
     QFileDialog,
     QFrame,
@@ -31,6 +33,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -382,6 +385,25 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                          "서버 상태 다시 확인", icon_only=True)
         check_btn.clicked.connect(lambda: self._on_check(True))
         action_row.addWidget(check_btn)
+        cfg_check_btn = QPushButton()
+        cfg_check_btn.setProperty("flat", "true")
+        cfg_check_btn.setToolTip(
+            "공식 설정 검사(basalt.exe config check --json)를 실행해 결과를 보여줍니다.\n"
+            "지금 열려 있는 설정 파일을 검사합니다.")
+        _set_button_icon(cfg_check_btn, QStyle.StandardPixmap.SP_DialogApplyButton,
+                         "공식 설정 검사", icon_only=True)
+        cfg_check_btn.clicked.connect(self._on_config_check_clicked)
+        action_row.addWidget(cfg_check_btn)
+        plan_btn = QPushButton()
+        plan_btn.setProperty("flat", "true")
+        plan_btn.setToolTip(
+            "basalt serve MODEL --gpu-plan의 JSON 메모리 계획을 미리 봅니다.\n"
+            "모델을 로드하지 않고 팩을 읽어 계산만 하므로 팩 크기에 따라 시간이 걸릴 수 있습니다.\n"
+            "현재 폼의 gpu·gpu-mode·gpu-share 값으로 계산합니다.")
+        _set_button_icon(plan_btn, QStyle.StandardPixmap.SP_FileDialogDetailedView,
+                         "메모리 계획 미리보기", icon_only=True)
+        plan_btn.clicked.connect(self._on_gpu_plan_clicked)
+        action_row.addWidget(plan_btn)
         web_btn = QPushButton()
         web_btn.setProperty("flat", "true")
         web_btn.setToolTip("기본 브라우저로 Basalt 웹 UI를 엽니다.\n"
@@ -767,6 +789,8 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self.ctrl.pricing_saved.connect(self._on_pricing_saved)
         self.ctrl.totals_reset.connect(self._on_totals_reset)
         self.ctrl.stream_status.connect(self._on_stream_status)
+        self.ctrl.config_check.connect(self._on_config_check)
+        self.ctrl.gpu_plan.connect(self._on_gpu_plan)
         # 벤치마크(기능 4): 진행 줄과 결과 한 건은 탭 안에서 바로 처리한다.
         self.ctrl.bench_line.connect(self._on_bench_line)
         self.ctrl.bench_result.connect(self._on_bench_result)
@@ -1068,6 +1092,76 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                 self.ctrl.fetch_version(host, port)
             except Exception:  # noqa: BLE001
                 pass
+
+    # -- 0.9.0 도구: 공식 설정 검사 / 메모리 계획 ----------------------------
+    def _on_config_check_clicked(self):
+        if not self.ctrl.check_config():
+            self.statusBar().showMessage("설정 검사가 이미 실행 중입니다…", 3000)
+            return
+        self.statusBar().showMessage("공식 설정 검사 중…", 0)
+
+    def _on_config_check(self, result: dict):
+        self.statusBar().clearMessage()
+        result = result if isinstance(result, dict) else {}
+        errors = result.get("errors") or []
+        ok = bool(result.get("ok"))
+        lines = [f"파일: {result.get('file') or self.path}",
+                 "결과: 통과 (오류 없음)" if ok else f"결과: 오류 {len(errors)}건"]
+        for e in errors:
+            if isinstance(e, dict):
+                lines.append(f"- {e.get('path') or ''}: {e.get('message') or e}")
+            else:
+                lines.append(f"- {e}")
+        raw = str(result.get("raw") or "").strip()
+        if raw:
+            lines += ["", "원문 출력:", raw]
+        self._show_text_dialog("공식 설정 검사 (basalt config check)", "\n".join(lines))
+
+    def _on_gpu_plan_clicked(self):
+        model = str(self._value(MODEL_PATH) or "").strip()
+        if not model:
+            QMessageBox.warning(self, "메모리 계획", "먼저 모델 파일을 선택하세요.")
+            return
+        gpu = str(self._value(("models", 0, "gpu")) or "").strip()
+        mode = str(self._value(("models", 0, "gpu-mode")) or "").strip()
+        share = str(self._value(("models", 0, "gpu-share")) or "").strip()
+        ctx = self._value(("models", 0, "max-context"))
+        kv = str(self._value(("models", 0, "kv")) or "").strip()
+        if not self.ctrl.preview_gpu_plan(model, gpu, mode, share, ctx, kv):
+            self.statusBar().showMessage("메모리 계획을 이미 계산 중입니다…", 3000)
+            return
+        self.statusBar().showMessage("메모리 계획 계산 중…(팩을 읽는 동안 기다려 주세요)", 0)
+
+    def _on_gpu_plan(self, result: dict):
+        self.statusBar().clearMessage()
+        result = result if isinstance(result, dict) else {}
+        body = {k: v for k, v in result.items() if k not in ("exit_code", "stderr")}
+        text = json.dumps(body, ensure_ascii=False, indent=2) if body else "(출력 없음)"
+        err = str(result.get("stderr") or "").strip()
+        if err:
+            text += "\n\n[오류 출력]\n" + err
+        self._show_text_dialog("메모리 계획 미리보기 (--gpu-plan)", text)
+
+    def _show_text_dialog(self, title: str, text: str):
+        """읽기 전용 결과 텍스트를 복사/닫기 버튼과 함께 보여준다."""
+        dlg = QDialog(self)
+        dlg.setWindowTitle(title)
+        dlg.resize(760, 520)
+        lay = QVBoxLayout(dlg)
+        edit = QPlainTextEdit()
+        edit.setReadOnly(True)
+        edit.setPlainText(text)
+        lay.addWidget(edit)
+        row = QHBoxLayout()
+        copy_btn = QPushButton("복사")
+        copy_btn.clicked.connect(lambda: QApplication.clipboard().setText(edit.toPlainText()))
+        close_btn = QPushButton("닫기")
+        close_btn.clicked.connect(dlg.accept)
+        row.addStretch(1)
+        row.addWidget(copy_btn)
+        row.addWidget(close_btn)
+        lay.addLayout(row)
+        dlg.exec()
 
     def _on_basalt_version(self, version):
         """조회한 현재 Basalt 버전을 제목 아래와 상태 헤더 칩에 표시한다."""

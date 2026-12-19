@@ -678,6 +678,77 @@ def _totals_reset_payload(host: str, port: int, api_key: str = "") -> dict:
     return _post_json_payload(host, port, "/api/totals-reset", {}, api_key)
 
 
+def _json_from_output(text: str):
+    """도구 출력에서 첫 JSON 값(객체/배열)을 찾아 파싱한다. 로그 줄이 섞여도 견딘다."""
+    raw = str(text or "").strip()
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        pass
+    for i, ch in enumerate(raw):
+        if ch in "{[":
+            try:
+                return json.loads(raw[i:])
+            except json.JSONDecodeError:
+                continue
+    return None
+
+
+def _run_basalt(*args: str, timeout: float) -> subprocess.CompletedProcess:
+    """Basalt 설치 폴더에서 basalt.exe를 콘솔 창 없이 실행한다."""
+    exe = config_io.BASALT_ROOT / "bin" / "basalt.exe"
+    if not exe.is_file():
+        raise RuntimeError(f"엔진 실행 파일을 찾을 수 없습니다: {exe}")
+    return subprocess.run(
+        [str(exe), *args], cwd=str(config_io.BASALT_ROOT),
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=timeout,
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+
+
+def _config_check_payload(config_path: str) -> dict:
+    """basalt.exe config check <file> --json 결과를 dict로 돌려준다."""
+    r = _run_basalt("config", "check", str(config_path), "--json", timeout=120)
+    data = _json_from_output(r.stdout)
+    if not isinstance(data, dict):
+        data = {"ok": r.returncode == 0, "errors": [],
+                "raw": (str(r.stdout or "") + str(r.stderr or "")).strip()}
+    data["exit_code"] = r.returncode
+    return data
+
+
+def _gpu_plan_payload(model: str, gpu: str = "", gpu_mode: str = "",
+                      gpu_share: str = "", max_context=None, kv: str = "") -> dict:
+    """basalt serve MODEL --gpu-plan의 JSON 메모리 계획을 dict로 돌려준다.
+
+    팩을 한 번 읽어 계획만 계산하고 종료한다(모델을 로드하지 않는다).
+    max_context/kv를 주면 시작할 때와 같은 조건으로 계산한다.
+    """
+    cmd = ["serve", str(model), "--gpu-plan"]
+    if gpu.strip():
+        cmd += ["--gpu", gpu.strip()]
+    if gpu_mode.strip():
+        cmd += ["--gpu-mode", gpu_mode.strip()]
+    if gpu_share.strip():
+        cmd += ["--gpu-share", gpu_share.strip()]
+    try:
+        ctx = int(max_context or 0)
+    except (TypeError, ValueError):
+        ctx = 0
+    if ctx > 0:
+        cmd += ["--max-context", str(ctx)]
+    if kv.strip():
+        cmd += ["--kv", kv.strip()]
+    r = _run_basalt(*cmd, timeout=600)
+    data = _json_from_output(r.stdout)
+    if not isinstance(data, dict):
+        data = {"raw": str(r.stdout or "").strip()}
+    data["exit_code"] = r.returncode
+    if r.returncode != 0:
+        data["stderr"] = str(r.stderr or "").strip()[-4000:]
+    return data
+
+
 def _start_payload() -> dict:
     """서버를 백그라운드로 띄우고 즉시 돌아온다(모델 로드는 수십 초, 폴링은 뷰 몫)."""
     root = config_io.BASALT_ROOT
@@ -795,6 +866,9 @@ class Controller(QObject):
     # 벤치마크(기능 4): 진행 줄과 측정 결과 한 건. 실패는 error 시그널(kind="bench")로 보낸다.
     bench_line = Signal(str)
     bench_result = Signal(dict)
+    # 0.9.0 도구: 공식 설정 검사 결과와 --gpu-plan 메모리 계획 결과(JSON dict).
+    config_check = Signal(dict)
+    gpu_plan = Signal(dict)
 
     # 서버 시작/재시작은 기본 설정 파일을 열 때만 허용한다. 서버는 항상
     # 기본 설정 파일로 뜨므로, 다른 파일을 고치다 실수로
@@ -820,6 +894,9 @@ class Controller(QObject):
         # 벤치마크 워커(한 번에 하나만 실행한다).
         self._bench_worker: BenchWorker | None = None
         self._bench_busy = False
+        # 공식 설정 검사/메모리 계획 중복 실행 방지.
+        self._config_check_busy = False
+        self._gpu_plan_busy = False
 
     # -- 내부 ---------------------------------------------------------------
     def _submit(self, kind, fn, done_signal, *args):
@@ -840,6 +917,14 @@ class Controller(QObject):
         if kind == "version":
             self._version_busy = False
             done_signal.emit(result if isinstance(result, str) else str(result or ""))
+            return
+        if kind == "config_check":
+            self._config_check_busy = False
+            done_signal.emit(result)
+            return
+        if kind == "gpu_plan":
+            self._gpu_plan_busy = False
+            done_signal.emit(result)
             return
         if kind in ("save", "restore"):
             self._busy = False
@@ -880,6 +965,10 @@ class Controller(QObject):
             self._server_release()
         elif kind == "health":
             self._health_busy = False
+        elif kind == "config_check":
+            self._config_check_busy = False
+        elif kind == "gpu_plan":
+            self._gpu_plan_busy = False
         self.error.emit((kind, str(msg)))
 
     def _on_worker_finished(self, w):
@@ -1070,6 +1159,25 @@ class Controller(QObject):
         self._version_busy = True
         self._submit("version", _basalt_version_payload, self.basalt_version,
                      str(host), int(port))
+        return True
+
+    def check_config(self) -> bool:
+        """공식 basalt config check --json을 백그라운드로 실행한다(결과는 config_check 시그널)."""
+        if self._config_check_busy:
+            return False
+        self._config_check_busy = True
+        self._submit("config_check", _config_check_payload, self.config_check, self.path)
+        return True
+
+    def preview_gpu_plan(self, model: str, gpu: str = "", gpu_mode: str = "",
+                         gpu_share: str = "", max_context=None, kv: str = "") -> bool:
+        """basalt serve MODEL --gpu-plan을 백그라운드로 실행한다(결과는 gpu_plan 시그널)."""
+        if self._gpu_plan_busy:
+            return False
+        self._gpu_plan_busy = True
+        self._submit("gpu_plan", _gpu_plan_payload, self.gpu_plan,
+                     str(model), str(gpu or ""), str(gpu_mode or ""),
+                     str(gpu_share or ""), max_context, str(kv or ""))
         return True
 
     def restore(self, backup: str):
