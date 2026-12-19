@@ -277,7 +277,7 @@ class StatusPanelMixin:
         req_col.addWidget(req_title)
         self.req_table = _make_table(
             ["id", "엔드포인트", "슬롯", "소요", "프롬프트", "출력", "속도",
-             "첫토큰 (TTFT)"], "req")
+             "첫토큰 (TTFT)", "재사용", "읽기 속도", "전문가 적중", "MTP"], "req")
         ttft_header = self.req_table.horizontalHeaderItem(7)
         if ttft_header is not None:
             ttft_header.setToolTip(
@@ -285,6 +285,16 @@ class StatusPanelMixin:
                 "프롬프트 읽기와 준비 시간이 포함됩니다.")
         if self.req_table.columnWidth(7) < 125:
             self.req_table.setColumnWidth(7, 125)  # 헤더가 잘리지 않게 최소 확보
+        # 0.9.0: 요청별 재사용·읽기 속도·전문가 적중·드래프트 열의 의미를 툴팁으로 알린다.
+        for _c, _tip in (
+            (8, "프롬프트 캐시에서 재사용한 토큰 수(다시 읽지 않은 부분)."),
+            (9, "순수 프롬프트 읽기 속도(재사용분 제외, tok/s)."),
+            (10, "라우팅된 전문가 조회 중 VRAM에서 처리된 비율."),
+            (11, "MTP 초안 수락/제안 수."),
+        ):
+            _h = self.req_table.horizontalHeaderItem(_c)
+            if _h is not None:
+                _h.setToolTip(_tip)
         # 헤더 + 5행(26px) 높이로 고정 → 5행 초과분은 세로 스크롤
         self.req_table.setMaximumHeight(28 + 5 * 26)
         self.req_table.setAccessibleName("최근 요청 기록")
@@ -554,15 +564,32 @@ class StatusPanelMixin:
         totals = data.get("totals") or {}
         models = data.get("models") or []
 
-        # 모델 이름: models[]의 loaded 상태를 우선, 없으면 engine.model
-        shown = ""
-        for m in models:
-            if isinstance(m, dict) and (m.get("status") or {}).get("value") == "loaded":
-                shown = str(m.get("id") or "")
-                break
-        if not shown:
+        # 모델 이름: models[]의 loaded 상태를 우선(0.9.0 다중 모델은 전부 나열), 없으면 engine.model
+        loaded = [str(m.get("id") or "") for m in models
+                  if isinstance(m, dict) and (m.get("status") or {}).get("value") == "loaded"]
+        if loaded:
+            shown = ", ".join(loaded[:2])
+            if len(loaded) > 2:
+                shown += f" 외 {len(loaded) - 2}"
+        else:
             shown = str(engine.get("model") or "-")
         self.model_label.setText(f"모델: {shown} · v{engine.get('version') or '-'}")
+        # 0.9.0: 모델별 상태·실행/대기/파킹 수치는 툴팁에 모아 보여준다.
+        tips = []
+        for m in models:
+            if not isinstance(m, dict):
+                continue
+            st = (m.get("status") or {}).get("value") or "-"
+            extra = []
+            if m.get("running") is not None:
+                extra.append(f"실행 {m['running']}")
+            if m.get("queued"):
+                extra.append(f"대기 {m['queued']}")
+            if m.get("parked_mib"):
+                extra.append(f"파킹 {m['parked_mib']} MiB")
+            tips.append(f"{m.get('id') or '-'}: {st}"
+                        + (f" ({', '.join(extra)})" if extra else ""))
+        self.model_label.setToolTip("\n".join(tips))
         live_slots = live.get("slots") or {}
         # 0.9.0: KV 사용량(live.kv)과 선점된 슬롯 수(live.preempted)를 같은 줄에 덧붙인다.
         kv = live.get("kv") or {}
@@ -683,6 +710,16 @@ class StatusPanelMixin:
         for i, r in enumerate(rows):
             duration = r.get("duration_s")
             speed = r.get("decode_tok_s")
+            # 0.9.0: 순수 읽기 속도 = (프롬프트 - 재사용) / 읽기 시간.
+            read_tps = None
+            try:
+                given = float(r.get("prompt_tokens") or 0)
+                held = float(r.get("reused") or 0)
+                ms = float(r.get("prompt_ms") or 0)
+                if ms > 0 and given - held >= 0:
+                    read_tps = (given - held) / (ms / 1000)
+            except (TypeError, ValueError):
+                read_tps = None
             values = [
                 str(r.get("id") or "-"),
                 str(r.get("path") or "-"),
@@ -692,6 +729,10 @@ class StatusPanelMixin:
                 _fmt_int(r.get("output_tokens")),
                 f"{_fmt_num(speed)} tok/s" if speed is not None else "-",
                 _fmt_num(r.get("ttft_s")),
+                _fmt_int(r.get("reused")),
+                f"{_fmt_num(read_tps)} tok/s" if read_tps is not None else "-",
+                _fmt_pct(r.get("hit_rate")),
+                f"{_fmt_int(r.get('drafts_accepted'))}/{_fmt_int(r.get('drafts_offered'))}",
             ]
             for c, text in enumerate(values):
                 item = self.req_table.item(i, c)

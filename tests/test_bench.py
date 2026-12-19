@@ -96,6 +96,27 @@ def test_build_command_community(tmp_path):
     assert "--community-dir" in cmd and "C:/docs/community" in cmd
 
 
+def test_build_command_config(tmp_path):
+    cfg = tmp_path / "basalt_config.json"
+    cfg.write_text("{}", encoding="utf-8")
+    cmd = bench.build_command("", False, "", use_config=str(cfg))
+    assert "--config" in cmd and str(cfg) in cmd
+    assert "--model" not in cmd
+    # 0.9.0: --config는 커뮤니티 모드와 함께 쓸 수 없다.
+    with pytest.raises(ValueError):
+        bench.build_command("", True, "Donian-kor", use_config=str(cfg))
+    with pytest.raises(ValueError):
+        bench.build_command("", False, "", use_config=str(tmp_path / "nope.json"))
+
+
+def test_build_command_decode_timing(tmp_path):
+    pack = tmp_path / "m.basalt"
+    pack.write_bytes(b"x")
+    cmd = bench.build_command(str(pack), False, "", decode_timing=True)
+    assert "--decode-timing" in cmd
+    assert "--decode-timing" not in bench.build_command(str(pack), False, "")
+
+
 # -- 출력 파싱 ---------------------------------------------------------------
 def test_parse_rows_and_meta():
     parsed = bench.parse_output(SAMPLE_OUTPUT)

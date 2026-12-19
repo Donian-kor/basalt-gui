@@ -87,6 +87,23 @@ class BenchPanelMixin:
         comm.addWidget(self.bench_submitter_edit, 1)
         form.addLayout(comm)
 
+        # 0.9.0: 현재 설정 파일로 실행(--config)과 단계별 타이밍(--decode-timing).
+        extra = QHBoxLayout()
+        cfg_check = QCheckBox("현재 설정 파일로 실행 (--config)")
+        cfg_check.setToolTip(
+            "모델·GPU·엔진 플래그를 지금 열려 있는 설정 파일에서 읽습니다.\n"
+            "커뮤니티 제출 모드와는 함께 쓸 수 없습니다. (Python 필요)")
+        cfg_check.toggled.connect(self._on_bench_config_toggled)
+        self.bench_config_check = cfg_check
+        extra.addWidget(cfg_check)
+        timing_check = QCheckBox("단계별 타이밍 (--decode-timing)")
+        timing_check.setToolTip(
+            "0.9.0부터: 첫 토큰까지 걸린 시간을 단계별로 나눠 보고합니다.")
+        self.bench_decode_timing_check = timing_check
+        extra.addWidget(timing_check)
+        extra.addStretch(1)
+        form.addLayout(extra)
+
         self.bench_hint_label = QLabel(
             "측정 전 서버를 끄세요. 엔진을 여러 번 새로 켜며 측정하므로 수 분 걸릴 수 있습니다.")
         self.bench_hint_label.setProperty("hint", "true")
@@ -173,11 +190,21 @@ class BenchPanelMixin:
 
     # -- 벤치마크 탭: 상태/동작 ---------------------------------------------
     def _on_bench_community_toggled(self, checked: bool):
-        """커뮤니티 모드를 켜면 submitter 입력을 연다."""
+        """커뮤니티 모드를 켜면 submitter 입력을 연다(설정 파일 모드와는 배타)."""
+        if checked and getattr(self, "bench_config_check", None) is not None \
+                and self.bench_config_check.isChecked():
+            self.bench_config_check.setChecked(False)
         self.bench_submitter_edit.setEnabled(bool(checked))
         if checked and not self.bench_submitter_edit.text().strip():
-            # 처음 켘 때 빈칸이면 포커스를 줘 빠뜨리지 않게 한다.
+            # 처음 켤 때 빈칸이면 포커스를 줘 빠뜨리지 않게 한다.
             self.bench_submitter_edit.setFocus()
+
+    def _on_bench_config_toggled(self, checked: bool):
+        """설정 파일 모드면 모델 콤보를 잠그고 커뮤니티 모드를 끈다(서로 함께 못 씀)."""
+        self.bench_model_combo.setEnabled(not checked)
+        if checked and self.bench_community_check.isChecked():
+            self.bench_community_check.setChecked(False)
+        self.bench_community_check.setEnabled(not checked)
 
     def _on_bench_browse_model(self):
         start = os.path.dirname(str(self.bench_model_combo.currentText() or "")) or ""
@@ -214,6 +241,9 @@ class BenchPanelMixin:
         submitter = self.bench_submitter_edit.text().strip()
         host = getattr(self, "_server_host", None) or "127.0.0.1"
         port = getattr(self, "_server_port", 8080)
+        use_config = (str(getattr(self, "path", "") or "")
+                      if self.bench_config_check.isChecked() else None)
+        decode_timing = bool(self.bench_decode_timing_check.isChecked())
         # 커뮤니티 모드에서는 행 파일을 쓸 폴더를 붙인다(설치 폴더에 community가 있을 때).
         community_dir = None
         if community:
@@ -221,7 +251,9 @@ class BenchPanelMixin:
             community_dir = str(target) if target else None
         self._bench_log_reset()
         ok = self.ctrl.run_bench(model, community, submitter,
-                                 community_dir, host, port)
+                                 community_dir, host, port,
+                                 use_config=use_config,
+                                 decode_timing=decode_timing)
         if ok:
             self.bench_run_btn.setEnabled(False)
             self.bench_cancel_btn.setEnabled(True)

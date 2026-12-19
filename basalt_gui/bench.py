@@ -57,15 +57,34 @@ def community_dir() -> Path | None:
 
 
 def build_command(model: str, community: bool, submitter: str,
-                  community_dir_path: str | None = None) -> list[str]:
-    """벤치마크 실행 명령을 만든다. 조건에 맞지 않으면 ValueError."""
+                  community_dir_path: str | None = None,
+                  use_config: str | None = None,
+                  decode_timing: bool = False) -> list[str]:
+    """벤치마크 실행 명령을 만든다. 조건에 맞지 않으면 ValueError.
+
+    use_config가 있으면 --model 대신 --config로 그 설정 파일(단일 모델 serve 설정)을 쓴다.
+    0.9.0부터: --config는 --community와 함께 쓸 수 없다.
+    decode_timing(0.9.0 --decode-timing)은 첫 토큰까지의 시간을 단계별로 보고한다.
+    """
+    exe = str(bench_exe())
+    config = str(use_config or "").strip()
+    if config:
+        config_path = Path(config)
+        if not config_path.is_file():
+            raise ValueError(f"설정 파일을 찾을 수 없습니다: {config_path}")
+        if community:
+            raise ValueError("--config 모드는 커뮤니티 제출 모드와 함께 쓸 수 없습니다.")
+        cmd = [exe, "--config", str(config_path)]
+        if decode_timing:
+            cmd.append("--decode-timing")
+        return cmd
     model = str(model or "").strip()
     if not model:
         raise ValueError("모델 팩 파일(.basalt)을 선택하세요.")
     model_path = Path(model)
     if not model_path.exists():
         raise ValueError(f"모델 팩 파일을 찾을 수 없습니다: {model_path}")
-    cmd = [str(bench_exe()), "--model", str(model_path)]
+    cmd = [exe, "--model", str(model_path)]
     if community:
         name = str(submitter or "").strip()
         if not name:
@@ -79,6 +98,8 @@ def build_command(model: str, community: bool, submitter: str,
         target = str(community_dir_path or "").strip()
         if target:
             cmd += ["--community-dir", target]
+    if decode_timing:
+        cmd.append("--decode-timing")
     return cmd
 
 

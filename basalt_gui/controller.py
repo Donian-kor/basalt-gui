@@ -1163,7 +1163,9 @@ class Controller(QObject):
     # -- 벤치마크(기능 4, 뷰가 호출) ------------------------------------------
     def run_bench(self, model: str, community: bool = False, submitter: str = "",
                   community_dir_path: str | None = None,
-                  host: str | None = None, port: int | None = None) -> bool:
+                  host: str | None = None, port: int | None = None,
+                  use_config: str | None = None,
+                  decode_timing: bool = False) -> bool:
         """basalt-bench를 워커에서 실행한다(진행 줄은 bench_line, 결과는 bench_result)."""
         if self._bench_busy:
             self.error.emit(("bench", "이미 벤치마크가 실행 중입니다."))
@@ -1173,12 +1175,15 @@ class Controller(QObject):
         port = self._last_port if port is None else int(port)
         try:
             cmd = bench.build_command(model, community, submitter,
-                                      community_dir_path)
+                                      community_dir_path, use_config,
+                                      decode_timing)
         except ValueError as e:
             self.error.emit(("bench", str(e)))
             return False
+        # 이력에 남길 이름: 설정 모드에서는 설정 파일 이름을 쓴다.
+        label = model or (Path(str(use_config)).name if use_config else "")
         self._bench_busy = True
-        self._bench_worker = BenchWorker(cmd, model, community, submitter,
+        self._bench_worker = BenchWorker(cmd, label, community, submitter,
                                          host, port, parent=self)
         self._bench_worker.line.connect(self.bench_line)
         self._bench_worker.result.connect(self._on_bench_result)
