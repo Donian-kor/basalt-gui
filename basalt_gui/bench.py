@@ -267,18 +267,26 @@ def quality_rows(quality: dict) -> list[dict]:
             value += f" ± {q['kld_err']:.4f}"
         rows.append({
             "label": "품질 · KLD (평균)", "value": value,
-            "help": "BF16 원본과의 분포 차이(KL divergence)입니다. 낮을수록 좋습니다."})
+            "help": "KLD(평균) = BF16 원본과의 다음 토큰 확률 분포 차이(KL divergence)입니다.\n"
+                    "0이면 원본과 같은 분포이고, 낮을수록 좋습니다.\n"
+                    "평균이라 일부 토큰의 큰 차이에 민감합니다(중앙값·p99도 로그에 표시)."})
     if isinstance(q.get("top1"), (int, float)):
         value = f"{q['top1']:.2f}%"
         if isinstance(q.get("top1_err"), (int, float)):
             value += f" ± {q['top1_err']:.2f}%"
         rows.append({
             "label": "품질 · top-1 일치율", "value": value,
-            "help": "가장 높게 예측한 토큰이 원본과 같은 비율입니다. 높을수록 좋습니다."})
+            "help": "top-1 일치율 = 1등으로 예측한 토큰이 원본의 1등과 같은 비율입니다.\n"
+                    "높을수록 좋습니다. 1등이 같아도 확률값은 다를 수 있습니다."})
     if isinstance(q.get("ppl_ratio"), (int, float)):
         rows.append({
             "label": "품질 · PPL 비율", "value": f"{q['ppl_ratio']:.4f}",
-            "help": "테스트 PPL / 원본 PPL 비율입니다. 1에 가까울수록 좋습니다."})
+            "help": "PPL 비율 = 테스트 PPL ÷ 원본 PPL입니다.\n"
+                    "1이면 원본과 같은 혼란도, 1보다 크면 원본보다 덜 확신한다는 뜻입니다.\n"
+                    "1에 가까울수록 좋습니다."})
+    for row in rows:
+        row["help"] += "\n± 는 대화 단위 부트스트랩 오차 막대(측정 흔들림)입니다."
+    return rows
     return rows
 
 

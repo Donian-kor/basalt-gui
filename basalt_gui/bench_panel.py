@@ -221,7 +221,10 @@ class BenchPanelMixin:
             "프롬프트 읽기 = 긴 입력을 한 번에 처리하는 속도\n"
             "생성 = 답변 토큰을 만들어 내는 속도\n"
             "MTP 수락율 = 미리 예측한 초안이 맞은 비율\n"
-            "드래프트 길이 = 한 번에 검증한 예측 토큰 평균")
+            "드래프트 길이 = 한 번에 검증한 예측 토큰 평균\n"
+            "품질 행 = BF16 원본과 비교한 품질 테스트 결과\n"
+            "  KLD = 분포 차이(낮을수록 좋음) · top-1 = 1등 예측 일치율(높을수록 좋음)\n"
+            "  PPL 비율 = 테스트/원본 혼란도(1에 가까울수록 좋음) · ± 는 오차 막대")
         self.bench_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.bench_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self.bench_table.setAlternatingRowColors(True)
@@ -233,7 +236,8 @@ class BenchPanelMixin:
         # 용어를 화면에 풀어 쓴다(툴팁을 열지 않아도 이해되게).
         self.bench_legend = QLabel(
             "프롬프트 읽기 = 입력을 한 번에 처리하는 속도 · 생성 = 답변을 만드는 속도 · "
-            "MTP 수락율 = 예측 초안이 맞은 비율 · 드래프트 길이 = 한 번에 검증한 예측 토큰 수")
+            "MTP 수락율 = 예측 초안이 맞은 비율 · 드래프트 길이 = 한 번에 검증한 예측 토큰 수\n"
+            "품질 = BF16 원본과 비교 · KLD 낮을수록 · top-1 높을수록 · PPL 비율 1에 가까울수록 좋음")
         self.bench_legend.setProperty("hint", "true")
         self.bench_legend.setWordWrap(True)
         res_col.addWidget(self.bench_legend)
