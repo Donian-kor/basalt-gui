@@ -10,7 +10,7 @@ import subprocess
 
 from PySide6.QtCore import QThread, Signal
 
-from . import bench
+from . import bench, config_io
 
 
 class BenchWorker(QThread):
@@ -56,7 +56,8 @@ class BenchWorker(QThread):
         lines: list[str] = []
         try:
             self._proc = subprocess.Popen(
-                self._cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                self._cmd, cwd=str(config_io.BASALT_ROOT),
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL, text=True, encoding="utf-8",
                 errors="replace", creationflags=subprocess.CREATE_NO_WINDOW
                 if hasattr(subprocess, "CREATE_NO_WINDOW") else 0)

@@ -71,6 +71,17 @@ def test_build_command_basic(tmp_path):
     assert "--community" not in cmd
 
 
+def test_build_command_relative_model_resolves_from_basalt_root(tmp_path, monkeypatch):
+    # 설정의 모델 경로는 BASALT_ROOT 기준 상대경로라, 현재 작업 폴더와 무관하게 찾아야 한다.
+    monkeypatch.setattr(bench.config_io, "BASALT_ROOT", tmp_path)
+    pack = tmp_path / "models" / "m.basalt"
+    pack.parent.mkdir()
+    pack.write_bytes(b"x")
+    cmd = bench.build_command("models/m.basalt", False, "")
+    assert "--model" in cmd
+    assert str(pack) in cmd
+
+
 def test_build_command_community_needs_submitter():
     with pytest.raises(ValueError):
         bench.build_command("C:/m.basalt", True, "   ")

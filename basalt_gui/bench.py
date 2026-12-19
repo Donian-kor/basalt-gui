@@ -82,8 +82,11 @@ def build_command(model: str, community: bool, submitter: str,
     if not model:
         raise ValueError("모델 팩 파일(.basalt)을 선택하세요.")
     model_path = Path(model)
+    if not model_path.is_absolute():
+        # 설정의 모델 경로는 Basalt 설치 폴더 기준 상대경로(models/...)다.
+        model_path = config_io.BASALT_ROOT / model_path
     if not model_path.exists():
-        raise ValueError(f"모델 팩 파일을 찾을 수 없습니다: {model_path}")
+        raise ValueError(f"모델 팩 파일을 찾을 수 없습니다: {model}")
     cmd = [exe, "--model", str(model_path)]
     if community:
         name = str(submitter or "").strip()
