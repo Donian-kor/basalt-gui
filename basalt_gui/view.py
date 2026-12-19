@@ -265,8 +265,8 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
     def _build_settings_tab(self, central: QWidget):
         """탭1 '설정': 배너·경로·프리셋·서버섹션·모델|엔진 폼·되돌리기·저장."""
         outer = QVBoxLayout(central)
-        outer.setContentsMargins(12, 10, 12, 10)
-        outer.setSpacing(8)
+        outer.setContentsMargins(10, 6, 10, 6)
+        outer.setSpacing(6)
 
         banner_card = QFrame()
         banner_card.setObjectName("bannerCard")
@@ -298,8 +298,8 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
 
         file_box = QGroupBox("설정 파일 · 프리셋")
         file_col = QVBoxLayout(file_box)
-        file_col.setContentsMargins(10, 4, 10, 8)
-        file_col.setSpacing(8)
+        file_col.setContentsMargins(10, 2, 10, 6)
+        file_col.setSpacing(4)
         path_row = QHBoxLayout()
         path_row.setSpacing(8)
         path_label = QLabel("파일 경로")
@@ -490,13 +490,14 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         for title, _prefix in SECTIONS:
             if title == "서버":
                 continue
-            per_row = 3 if title == "모델" else 2
+            per_row = 2                              # 모델·엔진 모두 2열
             cols = per_row * 4                       # 칸마다 라벨·입력·찾기·추천 4열
             box = QGroupBox(title)
+            box.setProperty("compactForm", "true")
             grid = QGridLayout(box)
-            grid.setContentsMargins(8, 2, 8, 4)
+            grid.setContentsMargins(8, 0, 8, 2)
             grid.setHorizontalSpacing(1)
-            grid.setVerticalSpacing(1)
+            grid.setVerticalSpacing(0)
             for c in range(per_row):
                 base = c * 4
                 grid.setColumnMinimumWidth(base, 40)      # 라벨(내용에 맞게, 최대 82)
@@ -550,8 +551,10 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                     if cell_in_row >= per_row:
                         r += 1
                         cell_in_row = 0
-            # 항목이 많은 모델 패널을 조금 더 넓게 두고 높이는 내용만큼만 차지한다.
-            form_layout.addWidget(box, 3 if title == "모델" else 2, Qt.AlignTop)
+            # 남는 세로 공간은 마지막 빈 행이 차지하게 해 필드는 위에 모으고 카드는 꽉 채운다.
+            grid.setRowStretch(grid.rowCount(), 1)
+            # 두 패널을 같은 폭으로 두고 창 높이를 꽉 채운다(하단 여백 없앰).
+            form_layout.addWidget(box, 1)
         scroll.setWidget(form)
         outer.addWidget(scroll, 1)
 

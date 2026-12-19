@@ -133,6 +133,8 @@ QGroupBox::title {{
     background-color: #F8FAFC;
 }}
 QGroupBox[metric="true"] {{ margin-top: 10px; padding-top: 6px; }}
+/* 설정 폼 카드: 제목 여백을 줄여 세로 공간을 아낀다. */
+QGroupBox[compactForm="true"] {{ margin-top: 8px; padding-top: 2px; }}
 QGroupBox[metric="true"]::title {{ color: #64748B; font-weight: 600; }}
 QLabel[metricValue="true"] {{
     color: {C_TEXT};
