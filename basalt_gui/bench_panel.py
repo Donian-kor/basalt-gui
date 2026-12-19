@@ -328,7 +328,11 @@ class BenchPanelMixin:
                          f" (파일: {row_file})")
         code = int(entry.get("exit_code") or 0)
         if code != 0:
-            parts.append(f"종료 코드 {code} — 엔진 출력을 확인하세요")
+            engine_error = str(entry.get("error") or "").strip()
+            if engine_error:
+                parts.append(f"실패(종료 코드 {code}): {engine_error}")
+            else:
+                parts.append(f"종료 코드 {code} — 엔진 출력을 확인하세요")
         self.bench_summary_label.setText(" · ".join(parts) or "측정 완료")
         self.bench_status_label.setText(
             "측정 완료" if code == 0 else f"측정 완료(종료 코드 {code})")

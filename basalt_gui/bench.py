@@ -166,8 +166,13 @@ def parse_output(text: str) -> dict:
     m = _ROWFILE_RE.search(text)
     if m:
         row_file = m.group(1)
+    # 실패 원인을 요약에 바로 보여줄 수 있게 마지막 오류 줄을 뽑는다.
+    error = ""
+    for line in text.splitlines():
+        if "error" in line.lower():
+            error = line.strip()
     return {"rows": parse_rows(text), "version": version, "power": power,
-            "summary": summary, "row_file": row_file}
+            "summary": summary, "row_file": row_file, "error": error}
 
 
 def parse_community_row(text: str) -> dict | None:
@@ -274,6 +279,7 @@ def make_entry(model: str, community: bool, submitter: str, parsed: dict,
         "version": parsed.get("version", ""),
         "power": parsed.get("power", ""),
         "summary": parsed.get("summary", ""),
+        "error": parsed.get("error", ""),
         "rows": parsed.get("rows", []),
         "row_file": parsed.get("row_file", ""),
         "log_path": log_path,
