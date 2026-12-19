@@ -30,15 +30,26 @@ _SUMMARY_RE = re.compile(r"^\s*(community-\d+:.*)$")
 # "the run was written to .../01dbae9cf1ae.json"
 _ROWFILE_RE = re.compile(r"run was written to\s+(\S+)")
 
-# 표의 원본 라벨 → 화면에 보여줄 이름
+# 표의 원본 라벨 → 화면에 보여줄 이름(무엇을 측정한 것인지 바로 읽히게)
 _ROW_LABELS = {
-    "pp16384": "prefill 16K",
-    "pp65536": "prefill 64K",
-    "pp32768": "prefill 32K",
-    "pp131072": "prefill 128K",
-    "tg conv": "decode conv",
-    "tg struct": "decode struct",
-    "tg prose": "decode prose",
+    "pp16384": "프롬프트 읽기 · 16K",
+    "pp32768": "프롬프트 읽기 · 32K",
+    "pp65536": "프롬프트 읽기 · 64K",
+    "pp131072": "프롬프트 읽기 · 128K",
+    "tg conv": "생성 · 대화",
+    "tg struct": "생성 · 구조화 출력",
+    "tg prose": "생성 · 일반 서술",
+}
+
+# 측정 항목별 설명(표 행 툴팁).
+_ROW_HELP = {
+    "pp16384": "16K 토큰 프롬프트를 한 번에 읽는 속도(프리필)입니다.",
+    "pp32768": "32K 토큰 프롬프트를 한 번에 읽는 속도(프리필)입니다.",
+    "pp65536": "64K 토큰 프롬프트를 한 번에 읽는 속도(프리필)입니다.",
+    "pp131072": "128K 토큰 프롬프트를 한 번에 읽는 속도(프리필)입니다.",
+    "tg conv": "대화형 텍스트를 생성하는 속도(디코드)입니다. 오른쪽의 MTP 수락율·드래프트 길이가 함께 나옵니다.",
+    "tg struct": "구조화 출력(JSON 등)을 생성하는 속도입니다.",
+    "tg prose": "일반 서술문을 생성하는 속도입니다.",
 }
 
 
@@ -132,7 +143,8 @@ def parse_rows(text: str) -> list[dict]:
         accept = None if m.group(3) == "-" else float(m.group(3))
         draft = None if m.group(4) == "-" else float(m.group(4))
         rows.append({"label": _ROW_LABELS.get(name, name), "name": name,
-                     "tps": tps, "accept": accept, "draft": draft})
+                     "tps": tps, "accept": accept, "draft": draft,
+                     "help": _ROW_HELP.get(name, "")})
     return rows
 
 
@@ -275,8 +287,10 @@ def format_entry_label(entry: dict) -> str:
     if len(ts) >= 16:
         stamp = f"{ts[5:10]} {ts[11:16]}"
     model = Path(str(entry.get("model") or "")).name or "모델"
+    # 새 라벨/원본 이름 모두 인식한다(예전 이력과의 호환).
     decode = next((r for r in entry.get("rows", [])
-                   if r.get("label") == "decode conv"), None) or {}
+                   if r.get("name") == "tg conv"
+                   or r.get("label") in ("decode conv", "생성 · 대화")), None) or {}
     tps = decode.get("tps")
     speed = f"decode {tps:.0f} t/s" if isinstance(tps, (int, float)) else "완료"
     tag = entry.get("submitter") or ("community" if entry.get("community") else "일반")

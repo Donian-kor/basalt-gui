@@ -132,12 +132,13 @@ def test_build_command_decode_timing(tmp_path):
 def test_parse_rows_and_meta():
     parsed = bench.parse_output(SAMPLE_OUTPUT)
     labels = [r["label"] for r in parsed["rows"]]
-    assert labels == ["prefill 16K", "prefill 64K", "decode conv",
-                      "decode struct", "decode prose"]
+    assert labels == ["프롬프트 읽기 · 16K", "프롬프트 읽기 · 64K", "생성 · 대화",
+                      "생성 · 구조화 출력", "생성 · 일반 서술"]
     conv = parsed["rows"][2]
     assert conv["tps"] == 90.0
     assert conv["accept"] == 68.0
     assert conv["draft"] == 2.29
+    assert conv["help"]  # 행 툴팁 설명도 함께 파싱된다
     # 수락율/드래프트가 없는 prefill 행은 None으로 남는다.
     assert parsed["rows"][0]["accept"] is None
     assert parsed["version"] == "fc721dec25"
@@ -218,4 +219,4 @@ def test_make_entry_and_community_row():
     assert entry["version"] == "fc721dec25"
     assert entry["power"] == "145W"
     assert entry["exit_code"] == 0
-    assert entry["rows"][0]["label"] == "prefill 16K"
+    assert entry["rows"][0]["label"] == "프롬프트 읽기 · 16K"

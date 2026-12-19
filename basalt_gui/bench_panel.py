@@ -150,9 +150,15 @@ class BenchPanelMixin:
         res_box = QGroupBox("측정 결과")
         res_col = QVBoxLayout(res_box)
         res_col.setContentsMargins(6, 6, 6, 6)
+        # 어떤 모델을 언제 측정했는지 표 위에 항상 보여준다.
+        self.bench_result_meta = QLabel("아직 측정하지 않았습니다.")
+        self.bench_result_meta.setProperty("hint", "true")
+        self.bench_result_meta.setWordWrap(True)
+        self.bench_result_meta.setAccessibleName("측정 결과 정보")
+        res_col.addWidget(self.bench_result_meta)
         self.bench_table = QTableWidget(0, 4)
         self.bench_table.setHorizontalHeaderLabels(
-            ["측정", "속도(tok/s)", "수락율(%)", "드래프트 길이"])
+            ["측정 항목", "속도 (tok/s)", "MTP 수락율 (%)", "드래프트 길이"])
         self.bench_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.bench_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self.bench_table.setAlternatingRowColors(True)
@@ -351,6 +357,7 @@ class BenchPanelMixin:
 
     def _bench_fill_table(self, entry: dict):
         self.bench_table.setRowCount(0)
+        self._bench_show_meta(entry)
         for r in entry.get("rows", []):
             row = self.bench_table.rowCount()
             self.bench_table.insertRow(row)
@@ -365,7 +372,27 @@ class BenchPanelMixin:
                 if c > 0:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight
                                           | Qt.AlignmentFlag.AlignVCenter)
+                if r.get("help"):
+                    item.setToolTip(str(r["help"]))
                 self.bench_table.setItem(row, c, item)
+
+    def _bench_show_meta(self, entry: dict):
+        """측정 결과 표 위에 모델·빌드·소요·커뮤니티 여부를 한 줄로 보여준다."""
+        model = str(entry.get("model") or "").strip() or "-"
+        parts = [f"모델: {model}"]
+        if entry.get("version"):
+            parts.append(f"빌드 {entry['version']}")
+        if entry.get("power"):
+            parts.append(str(entry["power"]))
+        if entry.get("elapsed_text"):
+            parts.append(f"소요 {entry['elapsed_text']}")
+        if entry.get("community"):
+            who = str(entry.get("submitter") or "").strip()
+            parts.append(f"커뮤니티{f' · {who}' if who else ''}")
+        code = int(entry.get("exit_code") or 0)
+        if code:
+            parts.append(f"종료 코드 {code}")
+        self.bench_result_meta.setText(" · ".join(parts))
 
     def _refresh_bench_history(self, select_latest: bool = False):
         try:
