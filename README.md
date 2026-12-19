@@ -2,7 +2,7 @@
 
 Basalt LLM 엔진의 설정 파일(`basalt_config.json`)을 GUI로 편집하고,
 서버 시작/끄기, 상태·로그 확인, 사용량(가격/누계) 관리, 벤치마크 실행과 결과
-확인(이력 저장)을 한곳에서 하는 도구입니다. **Basalt 0.8.0** 기준으로 동작합니다.
+확인(이력 저장)을 한곳에서 하는 도구입니다. **Basalt 0.9.0** 기준으로 동작합니다.
 
 ## 실행 방법
 
@@ -24,10 +24,17 @@ PySide6가 필요합니다. Basalt 설치 폴더는 `BASALT_ROOT` 환경 변수,
 - **로그**: 화면은 새 시작마다 깨끗하게, 파일(`%LOCALAPPDATA%\BasaltGui\basalt_gui.log`)은
   이어서 기록합니다.
 
-## Basalt 0.8.0 지원 항목
+## Basalt 0.9.0 지원 항목
 
+- 0.9.0 서버와 호환 확인: 상태/로그 스트림(SSE), 가격·누계 API, 모델 언로드,
+  대화 캐시 비우기.
+- 웹 UI 한국어 번역이 0.9.0에 공식 포함되어 별도 한글 패치가 필요 없습니다.
+- `drafter` 선택지에 `dmtp`(MTP 첫 토큰 + DFlash 2 블록)를 추가했습니다.
+  0.9.0부터 레이어 분리(split)에서는 DFlash 2가 기본입니다.
+- 설정 파일·API 키 파일의 UTF-8 BOM을 0.9.0 엔진이 허용합니다(저장은 계속 BOM 없는 UTF-8).
 - 새 설정: `kv-pool`(KV 풀 바닥값), `web-host`/`web-port`(웹 포트 분리),
-  `max-loaded-models`(동시 모델), `max-queue`/`queue-timeout`(대기열 제한).
+  `max-loaded-models`(동시 모델), `max-queue`/`queue-timeout`(대기열 제한),
+  `expert-cache`(전문가 VRAM 캐시).
 - `kv=q4_0`은 제거된 값이라 선택지에서 빼고, 파일에 남아 있으면 경고합니다.
 - 여러 파일로 나뉜 팩(`NAME-01.basalt`…)은 1번 파트만 목록에 표시합니다.
 - 웹 포트 분리 시 상태 스트림·언로드·웹 UI 열기가 자동으로 웹 주소/포트로 전환됩니다.

@@ -1,8 +1,8 @@
 """Basalt 설정 파일(basalt_config.json) 모델 레이어.
 
 Qt에 의존하지 않는 순수 파이썬. 읽기/쓰기/검증/백업/BOM 방지/헬스체크를 담당한다.
-BOM 주의: 엔진은 BOM이 붙은 JSON을 거부한다("Unexpected UTF-8 BOM").
-우리 도구는 BOM을 떼어 메모리로 읽고, 항상 BOM 없는 UTF-8로 저장한다.
+BOM 주의: 0.9.0 엔진부터는 BOM이 붙은 설정 파일도 허용한다(0.8.0 이하와의 호환을 위해
+우리 도구는 BOM을 떼어 메모리로 읽고, 항상 BOM 없는 UTF-8로 저장한다).
 """
 
 from __future__ import annotations
