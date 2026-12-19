@@ -40,6 +40,14 @@ FIELDS: list[Field] = [
           "여러 파일로 나뉜 팩(NAME-01.basalt, NAME-02.basalt...)은 1번 파트만 고를 수 있습니다. 나머지는 자동으로 찾습니다."),
     Field(("models", 0, "gpu"), "GPU", "line",
           "0 = 첫 번째 그래픽카드. 여러 장이면 '0,1'처럼 쉼표로 연결합니다.", "0"),
+    Field(("models", 0, "gpu-mode"), "GPU 모드 (고급)", "combo",
+          "카드 여러 장을 함께 쓸 때의 방식입니다. gpu에 두 장 이상을 적으면 필수입니다.\n"
+          "peer = 메인 카드 + 보조 카드(전문가·프롬프트 분담), split = 레이어를 나눠 배치, pool = 카드마다 별도 엔진(서버 전용).\n"
+          "tensor는 값만 받아들이고 모든 모델이 거부합니다. 모델에 따라 못 쓰는 모드가 있습니다(예: Mistral 5 Nano는 split 거부).\n"
+          "비워 두면(한 장일 때) 쓰지 않습니다.", None, ("peer", "split", "pool")),
+    Field(("models", 0, "gpu-share"), "GPU 비율 (고급)", "line",
+          "카드별 상대 비율입니다(gpu 순서대로 양수, 예: '1,1' 또는 '2,1').\n"
+          "비워 두면 엔진이 여유 VRAM에 맞춰 나눕니다. 비우면 기본값입니다.", None),
     Field(("models", 0, "kv"), "KV 저장", "combo",
           "KV(대화 기억)를 어떻게 저장할지.\n"
           "int8 = 8bit. Qwen4에서 공식 권장이며 메모리와 속도 균형이 좋습니다.\n"
@@ -73,7 +81,8 @@ FIELDS: list[Field] = [
     Field(("models", 0, "spec"), "예측 창 (spec)", "int",
           "한 번에 검증할 예측 토큰 수.\n"
           "0 또는 1이면 예측을 끄고 드래프터를 로드하지 않습니다(메모리 절약, 느려질 수 있음).\n"
-          "2 이상이면 예측+검증을 켭니다. 모델별 기본값이 다릅니다.",
+          "2 이상이면 예측+검증을 켭니다. 모델별 기본값이 다릅니다(예: Mistral 5 Nano MTP 기본 4, Qwen3.8-27B는 최대 16).\n"
+          "시작 로그에는 spec= 대신 verify-window=로 표시됩니다(0.9.0).",
           8, lo=0, hi=16),
     Field(("models", 0, "fit-max-tokens"), "생성분 맞춤", "check",
           "프롬프트+생성이 컨텍스트를 넘지 않도록 max_tokens를 맞춥니다.\n"
@@ -81,7 +90,8 @@ FIELDS: list[Field] = [
     Field(("models", 0, "vision"), "이미지 인코더", "combo",
           "off = 이미지 입력 끔. 이미지가 들어간 요청은 오류가 납니다.\n"
           "dynamic = 엔진 내부 GPU 인코딩, cpu = 별도 프로세스(느림), 숫자 = 해당 GPU 사이드카.\n"
-          "이미지를 쓸 일이 있으면 off가 아닌 값을 고르세요.",
+          "이미지를 쓸 일이 있으면 off가 아닌 값을 고르세요.\n"
+          "Mistral 5 Nano는 dynamic만 허용합니다(cpu·GPU 번호는 거부, 이미지 요청에 vision이 없으면 400).",
           "off", ("off", "dynamic", "cpu", "0", "1")),
     Field(("models", 0, "temperature"), "온도", "float",
           "샘플링 온도. 0이면 greedy라 항상 같은 답을 내는 쪽에 가깝고, 높을수록 무작위성이 커집니다.\n"
@@ -106,6 +116,41 @@ FIELDS: list[Field] = [
           "이 개수에 도달하면 생각을 닫고 답변으로 넘어갑니다. 0 = 끄기.\n"
           "코드 초안을 반복해 쓰는 무한 루프를 막는 안전장치입니다. 공식 예시는 6~8개입니다.",
           None, lo=0, hi=1048576),
+    # ---- 모델 샘플링·추론 (고급) ----
+    Field(("models", 0, "top-p"), "top-p (고급)", "float",
+          "누적 확률이 이 비율이 될 때까지의 후보만 샘플링합니다(0~1).\n"
+          "요청이 이 값을 지정하지 않았을 때의 기본값입니다.", None, lo=0, hi=1, step=0.01),
+    Field(("models", 0, "top-k"), "top-k (고급)", "int",
+          "확률이 높은 상위 k개 후보만 남기고 샘플링합니다(0 = 끄기).\n"
+          "요청이 지정하지 않았을 때의 기본값입니다.", None, lo=0, hi=1024),
+    Field(("models", 0, "min-p"), "min-p (고급)", "float",
+          "가장 높은 후보 확률에 이 비율을 곱한 값보다 낮은 후보를 버립니다(0~1).\n"
+          "top-p 대신 자주 쓰는 대안입니다.", None, lo=0, hi=1, step=0.01),
+    Field(("models", 0, "frequency-penalty"), "빈도 패널티 (고급)", "float",
+          "나온 횟수에 비례해 반복 토큰을 억제합니다(0 = 끄기).\n"
+          "presence-penalty(한 번이라도 나오면 고정)와는 방식이 다릅니다.", None, lo=-2, hi=2, step=0.05),
+    Field(("models", 0, "seed"), "시드 (고급)", "int",
+          "같은 시드·같은 요청이면 같은 답이 나오게 하는 난수 시드입니다.\n"
+          "0이면 고정 시드로 동작할 수 있으니 무작위로 두려면 비워 두세요.", None, lo=0, hi=2147483647),
+    Field(("models", 0, "reasoning-effort"), "추론 강도 (고급)", "line",
+          "요청이 추론 강도를 지정하지 않았을 때의 기본값입니다(모델별 값: low/medium/high 등).\n"
+          "비우면 모델 기본값을 씁니다.", None),
+    Field(("models", 0, "answer-room"), "답변 공간 (고급)", "line",
+          "생각을 닫고 답변을 쓸 몫으로 남기는 출력 토큰입니다. auto = 자동, 숫자 = 고정(0 = 없음).\n"
+          "auto(기본값)는 thinking을 동적으로 제한해 답변 공간을 확보합니다.", "auto"),
+    Field(("models", 0, "thinking-loop-tokens"), "생각 루프 감지 (고급)", "int",
+          "생각 중 같은 토큰이 이 횟수만큼 연속 나오면 생성을 끝냅니다. 0 = 끄기.", None, lo=0, hi=1024),
+    Field(("models", 0, "idle-unload"), "유휴 언로드 (초, 고급)", "int",
+          "이 시간(초) 동안 요청이 없으면 모델을 내려 VRAM을 다른 프로그램에 돌려줍니다.\n"
+          "0 = 끄기. 다음 요청은 다시 로드해야 합니다.", None, lo=0, hi=86400, step=60),
+    Field(("models", 0, "idle-sleep"), "유휴 절전 (초, 고급)", "int",
+          "이 시간(초) 동안 요청이 없으면 VRAM을 비우고 RAM은 유지합니다(잠들기).\n"
+          "다음 요청은 몇 초 안에 깨어납니다. Linux 전용. 0 = 끄기.", None, lo=0, hi=86400, step=60),
+    Field(("models", 0, "media-cache"), "이미지 임베딩 캐시 (고급)", "check",
+          "vision=dynamic일 때, 전에 본 이미지를 다시 인코딩하지 않고 보관된 임베딩으로 보냅니다.", False),
+    Field(("models", 0, "grammar"), "문법 강제 (고급)", "check",
+          "도구 호출·JSON 형식을 엔진 안에서 스키마에 맞게 강제합니다.\n"
+          "끄면 지원하지 않는 JSON 형식 요청은 400으로 거부됩니다.", False),
     # ---- 엔진 (engine) ----
     Field(("engine", "vram-reserve-mib"), "VRAM 예비 (MiB)", "int",
           "그래프·임시 버퍼·헤드용으로 메인 카드에 남겨둘 VRAM입니다.\n"
@@ -199,6 +244,12 @@ FIELDS: list[Field] = [
     Field(("server", "pool-spread"), "풀 부하 분산", "check",
           "0.9.0부터: 세션 ID가 없는 요청을 가장 한가한 복제본으로 보냅니다(같은 프롬프트 접두사가 길면 그쪽 우선).\n"
           "끄면 기본인 캐시 우선입니다. 같은 모델을 여러 장/여러 프로세스로 나눠 쓰는 풀에서 의미가 있습니다.", False),
+    Field(("server", "health-loading"), "로딩 중 /health 응답 (고급)", "line",
+          "모델을 로드하는 동안 /health가 무엇을 답할지: 200(기본) 또는 503.\n"
+          "앞단 프록시가 200을 '준비됨'으로 받아들이면 503을 권장합니다. 비우면 기본값입니다.", None),
+    Field(("server", "totals-file"), "누계 보관 파일 (고급)", "line",
+          "재시작해도 요청·토큰 누계를 유지할 파일 경로입니다.\n"
+          "none 또는 off = 유지하지 않음. 비우면 엔진 기본값을 씁니다.", None),
     Field(("server", "open"), "시작 시 브라우저", "check",
           "서버 시작 시 상태 페이지를 엽니다.", True),
 ]

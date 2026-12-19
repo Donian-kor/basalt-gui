@@ -245,6 +245,14 @@ _NUMERIC_FIELDS = {
     ("models", 0, "penalty-last-n"): "int",
     ("models", 0, "reasoning-budget-tokens"): "int",
     ("models", 0, "thinking-max-codeblocks"): "int",
+    ("models", 0, "top-p"): "float",
+    ("models", 0, "top-k"): "int",
+    ("models", 0, "min-p"): "float",
+    ("models", 0, "frequency-penalty"): "float",
+    ("models", 0, "seed"): "int",
+    ("models", 0, "thinking-loop-tokens"): "int",
+    ("models", 0, "idle-unload"): "int",
+    ("models", 0, "idle-sleep"): "int",
     ("engine", "vram-reserve-mib"): "int",
     ("engine", "ram-reserve-mib"): "int",
     ("engine", "resident-budget-gib"): "int",
@@ -542,6 +550,21 @@ def validate(cfg: dict) -> list[str]:
     if spec in (0, 1):
         out.append(f"spec={spec}: 예측 드래프터를 로드하지 않습니다. "
                    "생성 속도가 느려질 수 있습니다.")
+    # 0.9.0: 모델별 제약을 아는 만큼 미리 알린다(예: Mistral 5 Nano).
+    gpu_mode = str(m.get("gpu-mode") or "").strip().lower()
+    gpu_text = str(m.get("gpu") or "")
+    if "," in gpu_text and not gpu_mode:
+        out.append("gpu에 카드가 여러 장인데 gpu-mode가 없습니다. 서버가 시작을 거부합니다"
+                   "(peer/split/pool 중 선택).")
+    if gpu_mode == "split":
+        out.append("gpu-mode=split: 일부 모델(예: Mistral 5 Nano)은 layer split을 거부합니다. "
+                   "시작 오류가 나면 peer나 한 장으로 바꾸세요.")
+    if vision not in (None, "off", "dynamic"):
+        out.append(f"vision={vision}: 일부 모델(예: Mistral 5 Nano)은 dynamic만 허용합니다"
+                   "(cpu·GPU 번호는 거부).")
+    idle_sleep = m.get("idle-sleep")
+    if idle_sleep is not None and _safe_int(idle_sleep) > 0 and platform.system() != "Linux":
+        out.append("idle-sleep은 Linux 전용입니다. Windows에서는 동작하지 않습니다.")
     idle = eng.get("conversation-idle-seconds")
     if idle is not None and _safe_int(idle) < 0:
         out.append("conversation-idle-seconds는 0 이상이어야 합니다(0 = 만료 안 함).")

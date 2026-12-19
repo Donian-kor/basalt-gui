@@ -58,6 +58,23 @@ class Fields09Test(unittest.TestCase):
         self.assertEqual(_peer_reserve_value("abc"), "abc")
 
 
+class AdvancedFieldsTest(unittest.TestCase):
+    def test_advanced_fields_exist(self):
+        paths = {f.path for f in fields.FIELDS}
+        for path in (("models", 0, "gpu-mode"), ("models", 0, "gpu-share"),
+                     ("models", 0, "top-p"), ("models", 0, "top-k"),
+                     ("models", 0, "min-p"), ("models", 0, "seed"),
+                     ("models", 0, "reasoning-effort"), ("models", 0, "idle-unload"),
+                     ("models", 0, "idle-sleep"), ("models", 0, "grammar"),
+                     ("server", "health-loading"), ("server", "totals-file")):
+            self.assertIn(path, paths)
+
+    def test_gpu_mode_options(self):
+        f = next(f for f in fields.FIELDS if f.path == ("models", 0, "gpu-mode"))
+        for opt in ("peer", "split", "pool"):
+            self.assertIn(opt, f.opts)
+
+
 class SlotState09Test(unittest.TestCase):
     def test_preempted_is_translated(self):
         # 0.9.0 배치 스케줄러의 선점 상태가 영문 원문 대신 한글로 나와야 한다.
