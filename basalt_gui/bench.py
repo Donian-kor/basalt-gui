@@ -280,6 +280,32 @@ def append_history(entry: dict, limit: int = HISTORY_LIMIT) -> list[dict]:
     return history
 
 
+def delete_history_entry(entry: dict) -> bool:
+    """이력 한 건을 지우고 그 로그 파일도 실제로 삭제한다.
+
+    같은 기록인지는 ts·model·log_path로 판단한다. 이력에 없던 항목이면 False.
+    로그 파일이 이미 없어도 이력 삭제는 성공으로 본다.
+    """
+    def key(e: dict) -> tuple:
+        return (str(e.get("ts") or ""), str(e.get("model") or ""),
+                str(e.get("log_path") or ""))
+
+    history = load_history()
+    target = key(entry)
+    kept = [e for e in history if key(e) != target]
+    if len(kept) == len(history):
+        return False
+    history_path().write_text(json.dumps(kept, ensure_ascii=False, indent=1),
+                              encoding="utf-8")
+    log_path = target[2]
+    if log_path:
+        try:
+            Path(log_path).unlink()
+        except FileNotFoundError:
+            pass
+    return True
+
+
 def save_log(text: str, when: datetime | None = None) -> str:
     """원시 출력을 로그 파일로 저장하고 경로를 돌려준다(오래된 것은 정리)."""
     when = when or datetime.now()

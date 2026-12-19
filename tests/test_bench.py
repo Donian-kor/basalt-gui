@@ -197,6 +197,20 @@ def test_load_history_empty_when_missing(tmp_appdata):
     assert bench.load_history() == []
 
 
+def test_delete_history_entry_removes_log_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    log = bench.logs_dir() / "bench-x.log"
+    log.write_text("hi", encoding="utf-8")
+    entry = _entry("m.basalt", 100.0, "2026-12-19T10:00:00")
+    entry["log_path"] = str(log)
+    bench.append_history(entry)
+    bench.append_history(_entry("m.basalt", 101.0, "2026-12-19T11:00:00"))
+    assert bench.delete_history_entry(entry) is True
+    assert not log.exists()  # 로그 파일도 실제로 지워진다
+    assert [e["ts"] for e in bench.load_history()] == ["2026-12-19T11:00:00"]
+    assert bench.delete_history_entry(entry) is False  # 이미 삭제됨
+
+
 def test_history_with_logs_hides_missing_files(tmp_path):
     existing = tmp_path / "ok.log"
     existing.write_text("x", encoding="utf-8")

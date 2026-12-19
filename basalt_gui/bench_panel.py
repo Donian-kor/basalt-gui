@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QStyle,
@@ -163,6 +164,13 @@ class BenchPanelMixin:
                          "측정 로그 폴더 열기", icon_only=True)
         open_dir_btn.clicked.connect(self._on_bench_open_dir)
         hist.addWidget(open_dir_btn)
+        del_btn = QPushButton()
+        del_btn.setProperty("flat", "true")
+        del_btn.setToolTip("선택한 이전 측정 기록과 그 로그 파일을 실제로 삭제합니다.")
+        _set_button_icon(del_btn, QStyle.StandardPixmap.SP_TrashIcon,
+                         "이전 측정 삭제", icon_only=True)
+        del_btn.clicked.connect(self._on_bench_delete_history)
+        hist.addWidget(del_btn)
         col.addLayout(hist)
 
         # 3) 결과 표.
@@ -454,3 +462,37 @@ class BenchPanelMixin:
 
     def _on_bench_open_dir(self):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(bench.logs_dir())))
+
+    def _on_bench_delete_history(self):
+        """선택한 이전 측정을 이력과 로그 파일에서 함께 삭제한다(확인 후)."""
+        combo = self.bench_history_combo
+        entry = combo.itemData(combo.currentIndex())
+        if not isinstance(entry, dict):
+            return
+        log_path = str(entry.get("log_path") or "")
+        reply = QMessageBox.question(
+            self, "이전 측정 삭제",
+            "이 측정 기록과 로그 파일을 삭제할까요? 되돌릴 수 없습니다.\n\n"
+            f"{combo.currentText()}\n{log_path or '(로그 파일 없음)'}")
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            removed = bench.delete_history_entry(entry)
+        except OSError as e:
+            QMessageBox.warning(self, "삭제 실패", f"기록을 삭제하지 못했습니다.\n{e}")
+            return
+        self._refresh_bench_history()
+        if self.bench_history_combo.count():
+            self.bench_history_combo.setCurrentIndex(0)
+        else:
+            self._bench_clear_view()
+        self.statusBar().showMessage(
+            "이전 측정을 삭제했습니다." if removed else "이미 삭제된 기록입니다.", 4000)
+
+    def _bench_clear_view(self):
+        """이전 측정을 다 지웠을 때 결과 표·로그를 초기 상태로 되돌린다."""
+        self.bench_table.setRowCount(0)
+        self.bench_result_meta.setText("아직 측정하지 않았습니다.")
+        self.bench_summary_label.setText("아직 측정하지 않았습니다.")
+        self.bench_log.clear()
+        self.bench_status_label.setText("대기 중")
