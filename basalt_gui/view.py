@@ -222,7 +222,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         title = QLabel("Basalt 설정 도우미")
         title.setProperty("title", "true")
         title_col.addWidget(title)
-        subtitle = QLabel("설정 저장 · 서버 제어 · 상태와 로그를 한곳에서 관리합니다")
+        subtitle = QLabel("설정 저장 · 서버 제어 · 상태 · 로그")
         subtitle.setProperty("hint", "true")
         title_col.addWidget(subtitle)
         self.version_label = QLabel("Basalt 버전 확인 중…")
@@ -230,6 +230,11 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self.version_label.setAccessibleName("현재 Basalt 버전")
         title_col.addWidget(self.version_label)
         header_row.addLayout(title_col, 1)
+        # 우측: 위 = 경과 시간 + 서버 배지, 아래 = 서버 제어 버튼 줄.
+        right_col = QVBoxLayout()
+        right_col.setSpacing(4)
+        badge_row = QHBoxLayout()
+        badge_row.setSpacing(8)
         self.server_uptime_label = QLabel("")
         self.server_uptime_label.setObjectName("serverUptime")
         self.server_uptime_label.setProperty("hint", "true")
@@ -237,14 +242,18 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self.server_uptime_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.server_uptime_label.setVisible(False)
         self.server_uptime_label.setToolTip("서버가 시작된 시각부터 지금까지의 경과 시간입니다.")
-        header_row.addWidget(self.server_uptime_label)
+        badge_row.addWidget(self.server_uptime_label)
+        badge_row.addStretch(1)
         self.server_big_label = QLabel("● 서버 확인 중…")
         self.server_big_label.setObjectName("serverBadge")
         self.server_big_label.setAccessibleName("서버 상태")
         self.server_big_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.server_big_label.setMinimumWidth(190)
+        self.server_big_label.setMinimumWidth(110)
         self._set_server_big_state("")
-        header_row.addWidget(self.server_big_label)
+        badge_row.addWidget(self.server_big_label)
+        right_col.addLayout(badge_row)
+        right_col.addLayout(self._action_row)
+        header_row.addLayout(right_col)
         outer = QWidget()
         outer_layout = QVBoxLayout(outer)
         outer_layout.setContentsMargins(10, 10, 10, 8)
@@ -338,52 +347,55 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         top_row.setSpacing(8)
         top_row.addWidget(file_box, 2)
 
-        # 서버 연결 정보와 실행 동작을 두 줄로 나눠 작은 창에서도 겹치지 않게 한다.
-        server_box = QGroupBox("서버 연결 · 제어")
+        # 서버 연결 정보(제어 버튼은 상단 헤더로 옮겼다).
+        server_box = QGroupBox("서버 연결")
         server_col = QVBoxLayout(server_box)
         server_col.setContentsMargins(10, 4, 10, 8)
         server_col.setSpacing(8)
-        conn_rows = [QHBoxLayout(), QHBoxLayout(), QHBoxLayout()]
-        for _row in conn_rows:
-            _row.setSpacing(8)
-        # 좁아진 폭에 맞춰 3줄로 나눈다: 주소/포트 → 웹 포트·모델·풀 → 대기열·나머지.
-        _server_row_of = {
-            ("server", "host"): 0, ("server", "port"): 0, ("server", "open"): 0,
-            ("server", "web-host"): 1, ("server", "web-port"): 1,
-            ("server", "max-loaded-models"): 1, ("server", "pool-spread"): 1,
-            ("server", "max-queue"): 2, ("server", "queue-timeout"): 2,
-            ("server", "health-loading"): 2, ("server", "totals-file"): 2,
+        # 서버 필드는 그리드로 정렬한다: 라벨 폭·입력 높이를 통일해 줄마다 흔들리지 않게.
+        server_grid = QGridLayout()
+        server_grid.setContentsMargins(0, 0, 0, 0)
+        server_grid.setHorizontalSpacing(8)
+        server_grid.setVerticalSpacing(6)
+        _server_pos = {
+            ("server", "host"): (0, 0), ("server", "port"): (0, 1),
+            ("server", "web-host"): (0, 2), ("server", "web-port"): (0, 3),
+            ("server", "max-loaded-models"): (1, 0), ("server", "max-queue"): (1, 1),
+            ("server", "queue-timeout"): (1, 2), ("server", "health-loading"): (1, 3),
+            ("server", "totals-file"): (2, 0), ("server", "open"): (2, 1),
+            ("server", "pool-spread"): (2, 2),
         }
         _server_widths = {
-            ("server", "host"): 130, ("server", "port"): 90,
-            ("server", "web-host"): 120, ("server", "web-port"): 70,
-            ("server", "max-loaded-models"): 60, ("server", "max-queue"): 80,
-            ("server", "queue-timeout"): 80, ("server", "health-loading"): 64,
-            ("server", "totals-file"): 150,
+            ("server", "host"): 110, ("server", "port"): 70,
+            ("server", "web-host"): 90, ("server", "web-port"): 60,
+            ("server", "max-loaded-models"): 50, ("server", "max-queue"): 60,
+            ("server", "queue-timeout"): 60, ("server", "health-loading"): 50,
+            ("server", "totals-file"): 120,
         }
         for f in FIELDS:
             if f.path[:1] != ("server",):
                 continue
-            row = conn_rows[_server_row_of.get(f.path, 2)]
-            label = QLabel(f.label)
-            label.setToolTip(_field_tooltip(f))
+            row, col = _server_pos.get(f.path, (2, 3))
             w = self._make_input(f)
             w.setToolTip(_field_tooltip(f))
             self._watch_field_changes(w)
             self.inputs[f.path] = w
             if f.kind == "check":
                 w.setText(f.label)
-                w.setToolTip(_field_tooltip(f))
-                row.addWidget(w)
-            else:
-                row.addWidget(label)
-                self._field_labels[f.path] = label
-                if f.path in _server_widths:
-                    w.setFixedWidth(_server_widths[f.path])
-                row.addWidget(w)
-        for _row in conn_rows:
-            _row.addStretch(1)
-            server_col.addLayout(_row)
+                server_grid.addWidget(w, row, col * 2, 1, 2)
+                continue
+            label = QLabel(f.label)
+            label.setProperty("fieldLabel", "true")
+            label.setFixedWidth(70)
+            label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            label.setToolTip(_field_tooltip(f))
+            self._field_labels[f.path] = label
+            # 입력 높이를 고정해 라인에디트와 스핀박스가 같은 줄에 나란히 서게 한다.
+            w.setFixedSize(_server_widths.get(f.path, 90), 30)
+            server_grid.addWidget(label, row, col * 2)
+            server_grid.addWidget(w, row, col * 2 + 1)
+        server_grid.setColumnStretch(8, 1)  # 남는 폭은 오른쪽 빈 열로 보낸다
+        server_col.addLayout(server_grid)
 
         action_row = QHBoxLayout()
         action_row.setSpacing(8)
@@ -452,8 +464,17 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                          "대화 캐시 비우기")
         self.cache_btn.clicked.connect(self._on_cache_clear)
         action_row.addWidget(self.cache_btn)
-        action_row.addStretch(1)
-        server_col.addLayout(action_row)
+        # 헤더에 놓이므로 버튼 높이를 통일해 줄을 가지런히 맞춘다.
+        for _i in range(action_row.count()):
+            _item = action_row.itemAt(_i)
+            _btn = _item.widget() if _item is not None else None
+            if isinstance(_btn, QPushButton):
+                if _btn.property("iconOnly"):
+                    _btn.setFixedSize(30, 30)
+                else:
+                    _btn.setFixedHeight(30)
+        # 버튼 줄은 상단 헤더(서버 배지 쪽)에 붙인다.
+        self._action_row = action_row
         top_row.addWidget(server_box, 3)
         outer.addLayout(top_row)
 

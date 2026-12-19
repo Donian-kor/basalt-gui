@@ -30,9 +30,9 @@ QFrame#headerCard, QFrame#bannerCard {{
 }}
 QFrame#bannerCard {{ background-color: #EFF6FF; border-color: #BFDBFE; }}
 QLabel#serverBadge {{
-    border-radius: 9px;
-    padding: 7px 14px;
-    font-size: 13pt;
+    border-radius: 7px;
+    padding: 4px 10px;
+    font-size: 10pt;
     font-weight: 700;
 }}
 QLabel#serverBadge[state="ok"] {{
