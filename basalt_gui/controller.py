@@ -31,7 +31,6 @@ import os
 import re
 import socket
 import subprocess
-import sys
 import threading
 import time
 from datetime import datetime
@@ -116,10 +115,6 @@ def _restore_payload(path: str, backup: str) -> dict:
 #     만들고 타이틀로 찾아 숨긴다(수백 ms 번쩍임 가능).
 # 배치는 수동 실행용으로 남아 있다(끄기 로직은 양쪽 모두 인식).
 _SERVE_BAT = config_io.BASALT_ROOT / "basalt-serve.bat"
-
-# 한글 웹 UI 패치 스크립트(배치의 1단계와 동일). 없거나 실패해도 서버는 계속 시작한다.
-_KO_PATCH_SCRIPT = Path(r"C:\Users\donian\Desktop\Donian_SourceCode\basalt-ko-patch\apply.py")
-_KO_PATCH_TIMEOUT = 120.0  # 패치 적용 상한(초). 넘기면 실패로 보고 서버 시작은 이어간다.
 
 # 끄기 작업 중단 신호: shutdown()이 설정하면 워커가 다음 단계에서 그만둔다.
 _OP_CANCEL = threading.Event()
@@ -326,25 +321,6 @@ def _hide_console_window(title: str, timeout: float = 8.0) -> None:
                 return
             time.sleep(0.04)
     except Exception:  # noqa: BLE001 - 숨기기 실패가 서버 시작을 막으면 안 된다
-        pass
-
-
-def _apply_ko_patch() -> None:
-    """한글 웹 UI 패치를 적용한다(배치의 [1/2] 단계와 동일).
-
-    실패·타임아웃은 무시하고 서버 시작을 이어간다(배치도 실패 시 엔진은 계속 시작함).
-    콘솔 없는 GUI에서 창이 뜨지 않도록 CREATE_NO_WINDOW로 실행한다.
-    """
-    if not _KO_PATCH_SCRIPT.is_file():
-        return
-    python = sys.executable or "python"
-    try:
-        subprocess.run([python, "-X", "utf8", str(_KO_PATCH_SCRIPT), "apply"],
-                       cwd=str(config_io.BASALT_ROOT), timeout=_KO_PATCH_TIMEOUT,
-                       creationflags=subprocess.CREATE_NO_WINDOW,
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
         pass
 
 
@@ -711,7 +687,6 @@ def _start_payload() -> dict:
     config_path = root / "basalt_config.json"
     if not config_path.is_file():
         raise RuntimeError(f"설정 파일을 찾을 수 없습니다: {config_path}")
-    _apply_ko_patch()  # 배치의 [1/2] 단계와 동일: 실패해도 서버는 계속 시작한다
     hidden = _prepare_hidden_console()
     cmd, cwd, flags = _start_command(hidden)
     try:
