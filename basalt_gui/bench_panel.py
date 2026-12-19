@@ -178,6 +178,11 @@ class BenchPanelMixin:
         self.bench_table = QTableWidget(0, 4)
         self.bench_table.setHorizontalHeaderLabels(
             ["측정 항목", "속도 (tok/s)", "MTP 수락율 (%)", "드래프트 길이"])
+        self.bench_table.setToolTip(
+            "프롬프트 읽기 = 긴 입력을 한 번에 처리하는 속도\n"
+            "생성 = 답변 토큰을 만들어 내는 속도\n"
+            "MTP 수락율 = 미리 예측한 초안이 맞은 비율\n"
+            "드래프트 길이 = 한 번에 검증한 예측 토큰 평균")
         self.bench_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.bench_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self.bench_table.setAlternatingRowColors(True)
@@ -186,6 +191,13 @@ class BenchPanelMixin:
         _bold.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         _bold_header(_bold)
         res_col.addWidget(self.bench_table)
+        # 용어를 화면에 풀어 쓴다(툴팁을 열지 않아도 이해되게).
+        self.bench_legend = QLabel(
+            "프롬프트 읽기 = 입력을 한 번에 처리하는 속도 · 생성 = 답변을 만드는 속도 · "
+            "MTP 수락율 = 예측 초안이 맞은 비율 · 드래프트 길이 = 한 번에 검증한 예측 토큰 수")
+        self.bench_legend.setProperty("hint", "true")
+        self.bench_legend.setWordWrap(True)
+        res_col.addWidget(self.bench_legend)
         self.bench_summary_label = QLabel("아직 측정하지 않았습니다.")
         self.bench_summary_label.setProperty("hint", "true")
         self.bench_summary_label.setWordWrap(True)
@@ -366,18 +378,19 @@ class BenchPanelMixin:
             row = self.bench_table.rowCount()
             self.bench_table.insertRow(row)
             cells = [
-                str(r.get("label") or r.get("name") or ""),
+                bench.row_display_name(r),  # 예전 이력의 영문 라벨도 한글로
                 _fmt_num(r.get("tps")),
                 "-" if r.get("accept") is None else f"{r['accept']:.1f}",
                 "-" if r.get("draft") is None else f"{r['draft']:.2f}",
             ]
+            tip = bench.row_help(r)
             for c, text in enumerate(cells):
                 item = QTableWidgetItem(text)
                 if c > 0:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight
                                           | Qt.AlignmentFlag.AlignVCenter)
-                if r.get("help"):
-                    item.setToolTip(str(r["help"]))
+                if tip:
+                    item.setToolTip(tip)
                 self.bench_table.setItem(row, c, item)
 
     def _bench_show_meta(self, entry: dict):

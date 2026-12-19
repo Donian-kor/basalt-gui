@@ -41,6 +41,14 @@ _ROW_LABELS = {
     "tg prose": "생성 · 일반 서술",
 }
 
+# 예전 이력에 저장된 영문 라벨 → 원본 이름(표시할 때 한글로 되돌린다).
+_LEGACY_LABELS = {
+    "prefill 16K": "pp16384", "prefill 32K": "pp32768",
+    "prefill 64K": "pp65536", "prefill 128K": "pp131072",
+    "decode conv": "tg conv", "decode struct": "tg struct",
+    "decode prose": "tg prose",
+}
+
 # 측정 항목별 설명(표 행 툴팁).
 _ROW_HELP = {
     "pp16384": "16K 토큰 프롬프트를 한 번에 읽는 속도(프리필)입니다.",
@@ -146,6 +154,25 @@ def parse_rows(text: str) -> list[dict]:
                      "tps": tps, "accept": accept, "draft": draft,
                      "help": _ROW_HELP.get(name, "")})
     return rows
+
+
+def row_name(row: dict) -> str:
+    """행의 원본 이름(pp16384, tg conv ...). 예전 이력의 영문 라벨도 되돌린다."""
+    name = str(row.get("name") or "")
+    return name or _LEGACY_LABELS.get(str(row.get("label") or ""), "")
+
+
+def row_display_name(row: dict) -> str:
+    """행의 화면 표시 이름. 예전에 저장된 영문 라벨도 한글로 보여준다."""
+    name = row_name(row)
+    if name in _ROW_LABELS:
+        return _ROW_LABELS[name]
+    return str(row.get("label") or name or "-")
+
+
+def row_help(row: dict) -> str:
+    """행의 설명(예전 이력처럼 저장된 설명이 없으면 원본 이름으로 찾는다)."""
+    return str(row.get("help") or _ROW_HELP.get(row_name(row), ""))
 
 
 def parse_output(text: str) -> dict:

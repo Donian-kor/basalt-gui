@@ -147,6 +147,14 @@ def test_parse_rows_and_meta():
     assert parsed["row_file"] == ""
 
 
+def test_legacy_labels_shown_in_korean():
+    # 예전 이력에는 영문 라벨만 저장돼 있다 - 표시할 때 한글로 바뀌어야 한다.
+    legacy = {"label": "decode conv", "tps": 90.0}
+    assert bench.row_display_name(legacy) == "생성 · 대화"
+    assert bench.row_help(legacy)  # 설명도 원본 이름으로 찾는다
+    assert bench.row_display_name({"name": "pp16384", "label": "프롬프트 읽기 · 16K"}) == "프롬프트 읽기 · 16K"
+
+
 def test_parse_output_empty():
     parsed = bench.parse_output("")
     assert parsed["rows"] == []
