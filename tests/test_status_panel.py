@@ -38,5 +38,25 @@ class Fields08Test(unittest.TestCase):
         self.assertIn("nvfp4", kv_field.opts)
 
 
+class Fields09Test(unittest.TestCase):
+    def test_new_0_9_fields_exist(self):
+        paths = {f.path for f in fields.FIELDS}
+        for path in (("engine", "conversation-idle-seconds"), ("engine", "no-prompt-split"),
+                     ("engine", "peer-reserve-mib"), ("engine", "draft-vocab"),
+                     ("engine", "expert-profile-save-every"), ("server", "pool-spread")):
+            self.assertIn(path, paths)
+
+    def test_drafter_has_dmtp(self):
+        drafter = next(f for f in fields.FIELDS if f.path == ("models", 0, "drafter"))
+        self.assertIn("dmtp", drafter.opts)
+
+    def test_peer_reserve_value(self):
+        from basalt_gui.view import _peer_reserve_value
+        self.assertEqual(_peer_reserve_value("1024"), 1024)
+        self.assertEqual(_peer_reserve_value("1024, 2048"), [1024, 2048])
+        self.assertEqual(_peer_reserve_value(""), "")
+        self.assertEqual(_peer_reserve_value("abc"), "abc")
+
+
 if __name__ == "__main__":
     unittest.main()

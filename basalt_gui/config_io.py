@@ -252,6 +252,8 @@ _NUMERIC_FIELDS = {
     ("engine", "prefill-cpu-share"): "float",
     ("engine", "pool-workers"): "int",
     ("engine", "stall-seconds"): "int",
+    ("engine", "conversation-idle-seconds"): "int",
+    ("engine", "expert-profile-save-every"): "int",
     ("server", "port"): "int",
     ("server", "web-port"): "int",
     ("server", "max-loaded-models"): "int",
@@ -540,6 +542,15 @@ def validate(cfg: dict) -> list[str]:
     if spec in (0, 1):
         out.append(f"spec={spec}: 예측 드래프터를 로드하지 않습니다. "
                    "생성 속도가 느려질 수 있습니다.")
+    idle = eng.get("conversation-idle-seconds")
+    if idle is not None and _safe_int(idle) < 0:
+        out.append("conversation-idle-seconds는 0 이상이어야 합니다(0 = 만료 안 함).")
+    reserve = eng.get("peer-reserve-mib")
+    if reserve is not None:
+        values = reserve if isinstance(reserve, list) else [reserve]
+        if any(isinstance(v, bool) or not isinstance(v, int) or v < 0 for v in values):
+            out.append(f"peer-reserve-mib 값이 잘못됐습니다: {reserve!r} "
+                       "(0 이상의 MiB 숫자 또는 카드별 숫자 목록이어야 합니다).")
     if vision == "off":
         out.append("vision=off: 이미지가 들어온 요청은 오류가 납니다. 이미지를 쓸 일이 "
                    "있으면 dynamic으로 두세요.")

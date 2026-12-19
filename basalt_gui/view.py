@@ -53,7 +53,8 @@ from .window_state import (
     _save_table_widths, _save_window_geometry,
 )
 from .fields import (
-    EXPERT_CACHE_PATH, FIELDS, KV_POOL_PATH, MODEL_PATH, PROFILE_PATH, SECTIONS, Field,
+    EXPERT_CACHE_PATH, FIELDS, KV_POOL_PATH, MODEL_PATH, PEER_RESERVE_PATH, PROFILE_PATH, SECTIONS,
+    Field,
     _field_tooltip,
 )
 
@@ -89,6 +90,22 @@ def _expert_cache_value(text):
         except ValueError:
             return t
     return t  # 'auto' 등은 그대로 보낸다(엔진이 N|auto를 받는다)
+
+
+def _peer_reserve_value(text):
+    """peer 예비 VRAM 입력칸 글자를 숫자 또는 카드별 숫자 목록으로 바꾼다(0.9.0 신설 항목).
+
+    '1024' → 1024, '1024, 2048' → [1024, 2048]. 해석할 수 없으면 글자를 그대로 보낸다(서버가 검사).
+    """
+    t = str(text or "").strip()
+    if not t:
+        return ""
+    parts = [p.strip() for p in t.split(",") if p.strip()]
+    try:
+        nums = [int(p) for p in parts]
+    except ValueError:
+        return t
+    return nums[0] if len(nums) == 1 else nums
 
 class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin, QMainWindow):
     def __init__(self, controller: Controller, path: str):
@@ -839,6 +856,9 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
             if f.path == KV_POOL_PATH:
                 # True는 칸에 on으로 보여준다. False(0.8.0에서 제거된 값)도 그대로 보존해 보인다.
                 w.setText("on" if v is True else "" if v is None else "false" if v is False else str(v))
+            elif f.path == PEER_RESERVE_PATH and isinstance(v, (list, tuple)):
+                # 카드별 목록은 '1024, 2048'처럼 보여준다.
+                w.setText(", ".join(str(x) for x in v))
             else:
                 w.setText("" if v is None else str(v))
         elif isinstance(w, QComboBox):
@@ -939,6 +959,14 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                     eng = cfg.get("engine")
                     if isinstance(eng, dict):
                         eng.pop("expert-cache", None)
+                    continue
+            if f.path == PEER_RESERVE_PATH:
+                val = _peer_reserve_value(val)
+                if val == "":
+                    # 비우면 항목 자체를 지운다(엔진 기본값). 빈 문자열을 쓰면 서버가 거부한다.
+                    eng = cfg.get("engine")
+                    if isinstance(eng, dict):
+                        eng.pop("peer-reserve-mib", None)
                     continue
             # 원본 파일에 없던 경로는 중립 기본값일 때 넣지 않는다(기본값이 새로 생기지 않음).
             # 프리셋/추천으로 값을 바꾸면 중립값이 아니어서 정상 기록된다.
@@ -1198,6 +1226,8 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                 return _kv_pool_value(text)
             if path == EXPERT_CACHE_PATH:
                 return _expert_cache_value(text)
+            if path == PEER_RESERVE_PATH:
+                return _peer_reserve_value(text)
             return text
         if isinstance(w, QComboBox):
             return w.currentText()

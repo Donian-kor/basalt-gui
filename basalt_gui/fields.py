@@ -29,6 +29,7 @@ MODEL_PATH = ("models", 0, "model")  # 특수 처리: 찾아보기 버튼 + 발�
 PROFILE_PATH = ("engine", "expert-profile-save")  # 특수 처리: 프로필 드롭다운 + 찾아보기
 KV_POOL_PATH = ("models", 0, "kv-pool")  # 0.8.0 신설: 값 형식이 섞여 있어 뷰에서 변환한다
 EXPERT_CACHE_PATH = ("engine", "expert-cache")  # 0.8.0 신설: 비우면 auto, 숫자면 그 개수를 정확히 쓴다
+PEER_RESERVE_PATH = ("engine", "peer-reserve-mib")  # 0.9.0 신설: 숫자 또는 카드별 숫자 목록
 
 
 FIELDS: list[Field] = [
@@ -135,6 +136,10 @@ FIELDS: list[Field] = [
           "학습된 전문가 배치(어떤 전문가를 VRAM에 올릴지)를 저장할 경로입니다.\n"
           "다음 시작 때 이 배치를 참고해 더 빨리 올릴 수 있습니다.\n"
           "data/profiles 폴더의 .prof 파일 중에서 고릅니다. 폴더 밖 파일은 찾아보기로 고를 수 있습니다.", None),
+    Field(("engine", "expert-profile-save-every"), "프로필 주기 저장 (분)", "int",
+          "0.9.0부터: 학습된 전문가 배치를 요청 사이에 이 간격(분)으로 저장합니다(공식 기본값 10분).\n"
+          "저장은 마지막 요청이 끝난 뒤에 합니다. 0이면 종료할 때만 저장합니다.",
+          10, lo=0, hi=1440),
     Field(("engine", "prefill-cpu-share"), "프리필 CPU 비율", "float",
           "프롬프트를 읽는 동안 CPU가 전문가를 계산하게 하는 비율입니다(0~1, 공식 기본값 0.6).\n"
           "지원 모델에서만 쓰입니다.", 0.50, lo=0, hi=1, step=0.05),
@@ -152,6 +157,23 @@ FIELDS: list[Field] = [
           "엔진이 이 시간 동안 토큰·프롬프트 청크·검증 윈도우 반응이 없으면 멈춘 것으로 보고 종료합니다(기본 60초).\n"
           "SSD에서 전문가를 읽는 긴 프롬프트는 더 길게 잡을 수 있습니다.",
           300, lo=30, hi=3600),
+    Field(("engine", "conversation-idle-seconds"), "대화 유휴 만료 (초)", "int",
+          "0.9.0부터: 이 시간(초) 동안 새 턴이 없는 대화를 VRAM에서 내립니다(기본 0 = 내리지 않음).\n"
+          "RAM이나 디스크 캐시가 받아 주면 그쪽으로 옮기고, 아니면 버립니다. KV와 전문가 캐시 공간이 돌아옵니다.\n"
+          "버려진 대화가 메모리를 붙잡는 것을 막고, 다음 요청은 다시 프롬프트를 읽습니다.",
+          0, lo=0, hi=86400, step=60),
+    Field(("engine", "no-prompt-split"), "프롬프트 분할 끔", "check",
+          "0.9.0부터: peer(보조 카드) 모드에서 보조 카드가 프롬프트 레이어를 맡지 않게 합니다.\n"
+          "긴 프롬프트를 메인 카드만 읽는 대신, 보조 카드는 전문가 행 계산은 계속합니다.\n"
+          "peer를 쓰지 않으면 영향이 없습니다.", False),
+    Field(PEER_RESERVE_PATH, "peer 예비 VRAM (MiB)", "line",
+          "0.9.0부터: 각 peer 카드가 전문가·프롬프트 버퍼 뒤에 남겨 둘 VRAM입니다.\n"
+          "숫자 하나면 모든 peer에 같은 값, '1024, 2048'처럼 쉼표로 쓰면 gpu 순서대로 카드별 값입니다.\n"
+          "화면을 띄우는 카드를 peer로 쓸 때 더 크게 잡습니다. 비우면 기본값입니다.", None),
+    Field(("engine", "draft-vocab"), "드래프터 어휘", "line",
+          "0.9.0부터: 드래프터 머리가 점수를 매길 토큰 목록입니다.\n"
+          "none = 전체 어휘. Inkling 2 Mini·Mistral 5 Nano는 id 텍스트 목록을, Qwen4-35B-A3B는 int32 id 목록(변환기 --draft-vocab 형식)을 받습니다.\n"
+          "팩에 맞는 어휘가 아니면 시작이 거부될 수 있습니다. 비우면 기본값입니다.", None),
     # ---- 서버 (server) ----
     Field(("server", "host"), "서버 주소", "line",
           "127.0.0.1 = 이 컴퓨터에서만 접속합니다.\n"
@@ -174,6 +196,9 @@ FIELDS: list[Field] = [
     Field(("server", "queue-timeout"), "대기 제한 (초)", "float",
           "0.8.0부터: 요청이 모델 차례를 기다릴 수 있는 최대 시간(초). 0 = 제한 없음(기본).\n"
           "시간을 넘긴 요청은 503으로 거부됩니다.", 0.0, lo=0, hi=86400, step=1, decimals=1),
+    Field(("server", "pool-spread"), "풀 부하 분산", "check",
+          "0.9.0부터: 세션 ID가 없는 요청을 가장 한가한 복제본으로 보냅니다(같은 프롬프트 접두사가 길면 그쪽 우선).\n"
+          "끄면 기본인 캐시 우선입니다. 같은 모델을 여러 장/여러 프로세스로 나눠 쓰는 풀에서 의미가 있습니다.", False),
     Field(("server", "open"), "시작 시 브라우저", "check",
           "서버 시작 시 상태 페이지를 엽니다.", True),
 ]
