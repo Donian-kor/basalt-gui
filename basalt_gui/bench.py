@@ -257,6 +257,31 @@ def quality_summary(quality: dict) -> str:
     return " · ".join(parts)
 
 
+def quality_rows(quality: dict) -> list[dict]:
+    """품질 결과를 결과 표의 행으로: [{label, value, help}] (value는 문자열)."""
+    q = quality if isinstance(quality, dict) else {}
+    rows = []
+    if isinstance(q.get("kld"), (int, float)):
+        value = f"{q['kld']:.4f}"
+        if isinstance(q.get("kld_err"), (int, float)):
+            value += f" ± {q['kld_err']:.4f}"
+        rows.append({
+            "label": "품질 · KLD (평균)", "value": value,
+            "help": "BF16 원본과의 분포 차이(KL divergence)입니다. 낮을수록 좋습니다."})
+    if isinstance(q.get("top1"), (int, float)):
+        value = f"{q['top1']:.2f}%"
+        if isinstance(q.get("top1_err"), (int, float)):
+            value += f" ± {q['top1_err']:.2f}%"
+        rows.append({
+            "label": "품질 · top-1 일치율", "value": value,
+            "help": "가장 높게 예측한 토큰이 원본과 같은 비율입니다. 높을수록 좋습니다."})
+    if isinstance(q.get("ppl_ratio"), (int, float)):
+        rows.append({
+            "label": "품질 · PPL 비율", "value": f"{q['ppl_ratio']:.4f}",
+            "help": "테스트 PPL / 원본 PPL 비율입니다. 1에 가까울수록 좋습니다."})
+    return rows
+
+
 def parse_community_row(text: str) -> dict | None:
     """커뮤니티 모드에서 출력한 JSON 행(COMMUNITY ROW: 뒤의 {...})을 파싱한다."""
     lines = str(text or "").splitlines()

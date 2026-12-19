@@ -455,7 +455,12 @@ class BenchPanelMixin:
     def _bench_fill_table(self, entry: dict):
         self.bench_table.setRowCount(0)
         self._bench_show_meta(entry)
-        for r in entry.get("rows", []):
+        speed_rows = entry.get("rows", [])
+        # 품질 테스트만 돌린 기록은 속도 행이 없다 - 값 열로 바꾼다.
+        self.bench_table.setHorizontalHeaderLabels(
+            ["측정 항목", "속도 (tok/s)" if speed_rows else "값",
+             "MTP 수락율 (%)", "드래프트 길이"])
+        for r in speed_rows:
             row = self.bench_table.rowCount()
             self.bench_table.insertRow(row)
             cells = [
@@ -472,6 +477,18 @@ class BenchPanelMixin:
                                           | Qt.AlignmentFlag.AlignVCenter)
                 if tip:
                     item.setToolTip(tip)
+                self.bench_table.setItem(row, c, item)
+        # 품질 결과(있으면)를 표 아래에 이어서 보여준다.
+        for r in bench.quality_rows(entry.get("quality") or {}):
+            row = self.bench_table.rowCount()
+            self.bench_table.insertRow(row)
+            for c, text in enumerate([r["label"], r["value"], "-", "-"]):
+                item = QTableWidgetItem(text)
+                if c > 0:
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight
+                                          | Qt.AlignmentFlag.AlignVCenter)
+                if r.get("help"):
+                    item.setToolTip(r["help"])
                 self.bench_table.setItem(row, c, item)
 
     def _bench_show_meta(self, entry: dict):

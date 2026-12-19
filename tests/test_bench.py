@@ -175,6 +175,23 @@ PPL 3.1234 +/- 0.0100   base PPL 3.1000 +/- 0.0100   ln(PPL/base) 0.007530 +/- 0
     assert bench.parse_output(SAMPLE_OUTPUT)["quality"] == {}
 
 
+def test_quality_rows_for_result_table():
+    text = """\
+KLD mean 0.134503 +/- 0.027771  (naive +/- 0.004468)
+same top-1 91.30 +/- 1.33%   mean dp -3.97 +/- 0.71%   RMS dp 15.86 +/- 1.44%
+PPL 1.3114 +/- 0.0561   base PPL 1.1614 +/- 0.0265   ln(PPL/base) 0.121458 +/- 0.024703   ratio 1.129142 +/- 0.027930
+"""
+    quality = bench.parse_output(text)["quality"]
+    rows = bench.quality_rows(quality)
+    assert [r["label"] for r in rows] == [
+        "품질 · KLD (평균)", "품질 · top-1 일치율", "품질 · PPL 비율"]
+    assert rows[0]["value"] == "0.1345 ± 0.0278"
+    assert rows[1]["value"] == "91.30% ± 1.33%"
+    assert rows[2]["value"] == "1.1291"
+    assert all(r["help"] for r in rows)
+    assert bench.quality_rows({}) == []
+
+
 # -- 출력 파싱 ---------------------------------------------------------------
 def test_parse_rows_and_meta():
     parsed = bench.parse_output(SAMPLE_OUTPUT)
