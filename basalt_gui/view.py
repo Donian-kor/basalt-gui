@@ -318,17 +318,25 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         preset_label = QLabel("빠른 설정")
         preset_label.setMinimumWidth(64)
         preset_row.addWidget(preset_label)
-        opt_name = (f"이 PC 최적 ({REFERENCE_SPEC_TEXT})"
+        opt_name = ("이 PC 최적"
                     if self._is_reference_machine() else "공식 기본값")
-        for name, key in ((opt_name, "opt"), ("메모리 여유 우선", "lean")):
+        opt_tip = (f"내 컴퓨터 사양({REFERENCE_SPEC_TEXT})에서 측정한 최적값을 넣습니다."
+                   if self._is_reference_machine() else "공식 기본값을 넣습니다.")
+        for name, key, tip in ((opt_name, "opt", opt_tip),
+                              ("메모리 여유", "lean",
+                               "속도를 내려주는 대신 VRAM/RAM을 가장 아끼는 값으로 넣습니다.")):
             btn = QPushButton(name)
             btn.setProperty("flat", "true")
+            btn.setToolTip(tip)
             btn.clicked.connect(partial(self._apply_preset, key))
             preset_row.addWidget(btn)
             self.preset_btns.append(btn)
         preset_row.addStretch(1)
         file_col.addLayout(preset_row)
-        outer.addWidget(file_box)
+        # 설정 파일 박스와 서버 박스를 좌우로 나란히 둔다(각 박스 가로폭을 줄이고 세로 공간 확보).
+        top_row = QHBoxLayout()
+        top_row.setSpacing(8)
+        top_row.addWidget(file_box, 2)
 
         # 서버 연결 정보와 실행 동작을 두 줄로 나눠 작은 창에서도 겹치지 않게 한다.
         server_box = QGroupBox("서버 연결 · 제어")
@@ -338,19 +346,20 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         conn_rows = [QHBoxLayout(), QHBoxLayout(), QHBoxLayout()]
         for _row in conn_rows:
             _row.setSpacing(8)
-        # 1줄 = 주소/포트, 2줄 = 웹 포트·대기열, 3줄 = 나머지(0.9.0 신설 포함).
+        # 좁아진 폭에 맞춰 3줄로 나눈다: 주소/포트 → 웹 포트·모델·풀 → 대기열·나머지.
         _server_row_of = {
             ("server", "host"): 0, ("server", "port"): 0, ("server", "open"): 0,
             ("server", "web-host"): 1, ("server", "web-port"): 1,
-            ("server", "max-loaded-models"): 1, ("server", "max-queue"): 1,
-            ("server", "queue-timeout"): 1, ("server", "pool-spread"): 1,
+            ("server", "max-loaded-models"): 1, ("server", "pool-spread"): 1,
+            ("server", "max-queue"): 2, ("server", "queue-timeout"): 2,
+            ("server", "health-loading"): 2, ("server", "totals-file"): 2,
         }
         _server_widths = {
-            ("server", "host"): 160, ("server", "port"): 110,
+            ("server", "host"): 130, ("server", "port"): 90,
             ("server", "web-host"): 120, ("server", "web-port"): 70,
             ("server", "max-loaded-models"): 60, ("server", "max-queue"): 80,
             ("server", "queue-timeout"): 80, ("server", "health-loading"): 64,
-            ("server", "totals-file"): 170,
+            ("server", "totals-file"): 150,
         }
         for f in FIELDS:
             if f.path[:1] != ("server",):
@@ -445,7 +454,8 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         action_row.addWidget(self.cache_btn)
         action_row.addStretch(1)
         server_col.addLayout(action_row)
-        outer.addWidget(server_box)
+        top_row.addWidget(server_box, 3)
+        outer.addLayout(top_row)
 
         # 폼 섹션들(스크롤): 모델은 3열, 엔진은 2열로 빽빽하게 배치해 한 화면에 들어오게 한다.
         # 모델 파일·프로필 경로처럼 긴 입력은 한 줄 전체(wide)를 쓴다.

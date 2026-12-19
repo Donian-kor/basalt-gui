@@ -252,17 +252,17 @@ FIELDS: list[Field] = [
     Field(("server", "max-queue"), "대기 상한", "int",
           "0.8.0부터: 모델 차례를 기다리는 요청의 상한. 0 = 제한 없음(기본).\n"
           "상한을 넘긴 요청은 바로 429로 거부됩니다.", 0, lo=0, hi=100000),
-    Field(("server", "queue-timeout"), "대기 제한(초)", "float",
+    Field(("server", "queue-timeout"), "대기(초)", "float",
           "0.8.0부터: 요청이 모델 차례를 기다릴 수 있는 최대 시간(초). 0 = 제한 없음(기본).\n"
           "시간을 넘긴 요청은 503으로 거부됩니다.", 0.0, lo=0, hi=86400, step=1, decimals=1),
     Field(("server", "pool-spread"), "풀 부하 분산", "check",
           "0.9.0부터: 세션 ID가 없는 요청을 가장 한가한 복제본으로 보냅니다(같은 프롬프트 접두사가 길면 그쪽 우선).\n"
           "끄면 기본인 캐시 우선입니다. 같은 모델을 여러 장/여러 프로세스로 나눠 쓰는 풀에서 의미가 있습니다.", False),
     # ---- 서버: 기타 ----
-    Field(("server", "health-loading"), "로딩 health", "line",
+    Field(("server", "health-loading"), "로딩 응답", "line",
           "모델을 로드하는 동안 /health가 무엇을 답할지: 200(기본) 또는 503.\n"
           "앞단 프록시가 200을 '준비됨'으로 받아들이면 503을 권장합니다. 비우면 기본값입니다.", None),
-    Field(("server", "totals-file"), "누계 파일", "line",
+    Field(("server", "totals-file"), "누계", "line",
           "재시작해도 요청·토큰 누계를 유지할 파일 경로입니다.\n"
           "none 또는 off = 유지하지 않음. 비우면 엔진 기본값을 씁니다.", None),
 ]
