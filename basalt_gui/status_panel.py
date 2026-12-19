@@ -159,6 +159,7 @@ class StatusPanelMixin:
         self._summary_ssd = _summary_item("SSD 전문가")
         self._summary_active = _summary_item("활성 슬롯")
         self._summary_queue = _summary_item("대기열")
+        self._summary_conversation = _summary_item("대화 캐시")
         self._summary_tokens = _summary_item("누적 토큰")
         self._summary_cost = _summary_item("누적 비용")
         col.addWidget(strip)
@@ -563,11 +564,22 @@ class StatusPanelMixin:
             shown = str(engine.get("model") or "-")
         self.model_label.setText(f"모델: {shown} · v{engine.get('version') or '-'}")
         live_slots = live.get("slots") or {}
+        # 0.9.0: KV 사용량(live.kv)과 선점된 슬롯 수(live.preempted)를 같은 줄에 덧붙인다.
+        kv = live.get("kv") or {}
+        kv_used, kv_cap = kv.get("used_tokens"), kv.get("capacity_tokens")
+        kv_text = ""
+        if isinstance(kv_used, (int, float)) and not isinstance(kv_used, bool):
+            kv_text = (f" · KV {_fmt_int(kv_used)}"
+                       + (f"/{_fmt_int(kv_cap)}" if isinstance(kv_cap, int) and not isinstance(kv_cap, bool) else ""))
+        preempted = live.get("preempted")
+        preempt_text = (f" · 선점 {int(preempted)}"
+                        if isinstance(preempted, int) and not isinstance(preempted, bool) and preempted > 0 else "")
         self.engine_info_label.setText(
             f"컨텍스트 한도 {_fmt_int(engine.get('max_context'))} · "
             f"슬롯 {_fmt_int(live_slots.get('active'))}/"
             f"{_fmt_int(live_slots.get('total'))} 활성 · "
-            f"대기열 {_fmt_int(live_slots.get('queue_depth'))} · "
+            f"대기열 {_fmt_int(live_slots.get('queue_depth'))}"
+            f"{preempt_text}{kv_text} · "
             f"단계 {live.get('phase') or '-'}")
 
         # KPI 4종: 디코드·프리필·첫토큰·컨텍스트(Stitch Light 순서).
@@ -621,6 +633,26 @@ class StatusPanelMixin:
                 f"{_fmt_int(live_slots.get('active'))}/"
                 f"{_fmt_int(live_slots.get('total'))}")
             self._summary_queue.setText(_fmt_int(live_slots.get("queue_depth")))
+            if hasattr(self, "_summary_conversation"):
+                # 0.9.0: 대화 캐시(파킹된 대화 수·보관 바이트)를 요약한다. 자세한 값은 툴팁에.
+                conv = data.get("conversation") or {}
+                parked, nbytes = conv.get("parked"), conv.get("bytes")
+                if parked is None and nbytes is None:
+                    self._summary_conversation.setText("-")
+                    self._summary_conversation.setToolTip("대화 캐시 정보 없음")
+                else:
+                    text = f"{_fmt_int(parked)}개"
+                    if nbytes is not None:
+                        text += f" · {_fmt_gib(nbytes)} GiB"
+                    self._summary_conversation.setText(text)
+                    tips = []
+                    for key, label in (("parked", "파킹된 대화"), ("bytes", "보관 바이트"),
+                                       ("locked_mib", "페이지 잠금 MiB"),
+                                       ("lock_skipped_mib", "잠금 건너뜀 MiB"),
+                                       ("evictions", "내보냄"), ("refused", "RAM 거부")):
+                        if conv.get(key) is not None:
+                            tips.append(f"{label}: {conv[key]}")
+                    self._summary_conversation.setToolTip("\n".join(tips))
             try:
                 total_tokens = (float(totals.get("prompt") or 0)
                                 + float(totals.get("written") or 0))
@@ -674,7 +706,9 @@ class StatusPanelMixin:
     _SLOT_STATE_KO = {"idle": "대기", "processing": "생성 중",
                       "loading": "로딩", "prefill": "읽는 중",
                       "decode": "생성 중", "decoding": "생성 중",
-                      "generated": "생성 중"}
+                      "generated": "생성 중",
+                      # 0.9.0: 배치 스케줄러가 KV 공간을 기다리며 슬롯을 선점한 상태.
+                      "preempted": "선점됨", "asleep": "절전", "unloaded": "내려감"}
 
     def _render_hardware(self, hw: dict, hw_static: dict):
         """하드웨어 표(GPU별/CPU/디스크)를 채운다."""
@@ -747,6 +781,8 @@ class StatusPanelMixin:
             "읽는 중": ("#92400E", "#FEF3C7"),
             "로딩": ("#1E40AF", "#DBEAFE"),
             "대기": ("#475569", "#F1F5F9"),
+            "선점됨": ("#9A3412", "#FFEDD5"),
+            "절전": ("#6B21A8", "#F3E8FF"),
         }
         for i, s in enumerate(rows):
             used, n_ctx = s.get("ctx_used"), s.get("n_ctx")
