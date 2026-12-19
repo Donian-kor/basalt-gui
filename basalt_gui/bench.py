@@ -287,7 +287,6 @@ def quality_rows(quality: dict) -> list[dict]:
     for row in rows:
         row["help"] += "\n± 는 대화 단위 부트스트랩 오차 막대(측정 흔들림)입니다."
     return rows
-    return rows
 
 
 def parse_community_row(text: str) -> dict | None:
@@ -399,9 +398,13 @@ def save_log(text: str, when: datetime | None = None) -> str:
     when = when or datetime.now()
     lines = str(text or "").splitlines()
     if len(lines) > LOG_MAX_LINES:
-        head = lines[:LOG_MAX_LINES]
-        dropped = len(lines) - len(LOG_MAX_LINES)
-        lines = head + [f"... (이 길이 중 앞 {dropped}줄은 생략) ..."]
+        # 앞·뒤를 반씩 남긴다. 결과 표는 출력 끝에 있으므로 뒤쪽을 반드시 보존한다.
+        head_n = LOG_MAX_LINES // 2
+        tail_n = LOG_MAX_LINES - head_n
+        dropped = len(lines) - LOG_MAX_LINES
+        lines = (lines[:head_n]
+                 + [f"... (중간 {dropped}줄은 생략) ..."]
+                 + lines[-tail_n:])
     p = logs_dir() / f"bench-{when:%Y%m%d-%H%M%S}.log"
     # 같은 초에 여러 번 저장돼도 덮어쓰지 않게 뒤에 번호를 붙인다.
     n = 2
@@ -481,6 +484,6 @@ def now_iso() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def _stamp() -> float:
+def stamp() -> float:
     """테스트에서 시간을 고정할 수 있게 분리한 현재 시각(초)."""
     return time.time()

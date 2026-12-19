@@ -57,18 +57,14 @@ def _bootstrap():
             # 이미 후보 인터프리터가 없거나 동일하면 MessageBox로 안내
             _show_missing_dialog()
             return 1
-        if exe:
-            # 자식 프로세스로 스크립트를 다시 실행
-            import subprocess
-            args = [exe] + [os.path.abspath(__file__)] + sys.argv[1:]
-            try:
-                result = subprocess.run(args)
-                return result.returncode
-            except OSError as e:
-                _show_missing_dialog(str(e))
-                return 1
-        else:
-            _show_missing_dialog("PySide6 실행 환경을 찾을 수 없습니다.")
+        # 여기까지 오면 exe는 항상 유효하다 → 자식 프로세스로 스크립트를 다시 실행.
+        import subprocess
+        args = [exe] + [os.path.abspath(__file__)] + sys.argv[1:]
+        try:
+            result = subprocess.run(args)
+            return result.returncode
+        except OSError as e:
+            _show_missing_dialog(str(e))
             return 1
     # 정상: basalt_gui.view.main() 호출 (script 디렉터리를 파이썬 경로에 추가)
     script_dir = os.path.dirname(os.path.abspath(__file__))

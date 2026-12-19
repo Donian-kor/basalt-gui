@@ -252,6 +252,7 @@ class BenchPanelMixin:
         log_col = QVBoxLayout(log_box)
         log_col.setContentsMargins(6, 6, 6, 6)
         self.bench_log = QPlainTextEdit()
+        self.bench_log.setMaximumBlockCount(_LOG_KEEP)
         self.bench_log.setReadOnly(True)
         self.bench_log.setToolTip("벤치마크 진행이 한 줄씩 표시됩니다.")
         self.bench_log.setAccessibleName("벤치마크 원시 로그")
@@ -380,7 +381,6 @@ class BenchPanelMixin:
         if ok:
             self.bench_run_btn.setEnabled(False)
             self.bench_cancel_btn.setEnabled(True)
-            self.bench_status_label.setText("측정 중…")
             self.bench_status_label.setText("측정 중… (엔진을 띄우는 데 시간이 걸립니다)")
 
     def _on_bench_cancel_clicked(self):
@@ -389,16 +389,11 @@ class BenchPanelMixin:
 
     def _bench_log_reset(self):
         self.bench_log.clear()
-        self._bench_lines: list[str] = []
 
     def _on_bench_line(self, line: str):
-        # 파이썬 쪽 버퍼로 오래된 줄을 버리고 다시 채워 창이 무한히 커지지 않게 한다.
-        self._bench_lines.append(line)
-        if len(self._bench_lines) > _LOG_KEEP:
-            del self._bench_lines[:len(self._bench_lines) - _LOG_KEEP]
-            self.bench_log.setPlainText("\n".join(self._bench_lines))
-        else:
-            self.bench_log.appendPlainText(line)
+        # 블록 수 상한(setMaximumBlockCount)이 오래된 줄을 자동 버려
+        # 창이 무한히 커지는 것을 막는다.
+        self.bench_log.appendPlainText(line)
         bar = self.bench_log.verticalScrollBar()
         bar.setValue(bar.maximum())
 

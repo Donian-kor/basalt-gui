@@ -116,9 +116,6 @@ def _restore_payload(path: str, backup: str) -> dict:
 # 배치는 수동 실행용으로 남아 있다(끄기 로직은 양쪽 모두 인식).
 _SERVE_BAT = config_io.BASALT_ROOT / "basalt-serve.bat"
 
-# 끄기 작업 중단 신호: shutdown()이 설정하면 워커가 다음 단계에서 그만둔다.
-_OP_CANCEL = threading.Event()
-
 # 실행 중인 서버 관련 프로세스 조회(powershell). $PID(조회 자기 자신)는 제외한다.
 _PS_QUERY = "\n".join([
     "$ErrorActionPreference = 'SilentlyContinue'",
@@ -685,12 +682,16 @@ def _json_from_output(text: str):
         return json.loads(raw)
     except json.JSONDecodeError:
         pass
-    for i, ch in enumerate(raw):
-        if ch in "{[":
-            try:
-                return json.loads(raw[i:])
-            except json.JSONDecodeError:
-                continue
+    # 시작 후보({/[)마다 raw_decode로 한 번만 시도한다: 뒤에 섞인 로그 줄은 무시하고
+    # 첫 완결 JSON 값만 뽑아낸다(후보 위치마다 문자열 나머지를 재파싱하던 O(n²) 회피).
+    decoder = json.JSONDecoder()
+    for m in re.finditer(r"[{[]", raw):
+        try:
+            obj, _end = decoder.raw_decode(raw, m.start())
+        except json.JSONDecodeError:
+            continue
+        if isinstance(obj, (dict, list)):
+            return obj
     return None
 
 
@@ -772,7 +773,8 @@ def _start_payload() -> dict:
             "cmd": cmd, "cwd": cwd, "flags": int(flags)}
 
 
-def _stop_payload(host: str, port: int, force: bool = False, pids: dict | None = None) -> dict:
+def _stop_payload(host: str, port: int, force: bool = False, pids: dict | None = None,
+                  cancel_event: threading.Event | None = None) -> dict:
     """서버를 점진적으로 끈다(Defender 친화적: 먼저 /F 없이, 확인 후 강제).
 
     반환 status:
@@ -785,7 +787,10 @@ def _stop_payload(host: str, port: int, force: bool = False, pids: dict | None =
     def alive() -> bool:
         return _port_open(host, port)
 
-    if _OP_CANCEL.is_set():
+    def cancelled() -> bool:
+        return cancel_event is not None and cancel_event.is_set()
+
+    if cancelled():
         return {"status": "cancelled", "detail": "작업이 중단되었습니다."}
     state = config_io.health(host, port, timeout=3.0)
     if state == "down":
@@ -804,7 +809,7 @@ def _stop_payload(host: str, port: int, force: bool = False, pids: dict | None =
             ok, msg = _taskkill(pid, force=True, tree=True)
             killed.append({"pid": pid, "ok": ok, "msg": msg[:120]})
         time.sleep(1.0)
-        if _OP_CANCEL.is_set():
+        if cancelled():
             return {"status": "cancelled", "detail": "작업이 중단되었습니다."}
         if not alive():
             return {"status": "stopped", "detail": "강제 종료로 서버를 껐습니다.",
@@ -822,7 +827,7 @@ def _stop_payload(host: str, port: int, force: bool = False, pids: dict | None =
         for pid in procs["bat"]:
             _taskkill(pid, force=False)
         time.sleep(3.0)
-        if _OP_CANCEL.is_set():
+        if cancelled():
             return {"status": "cancelled", "detail": "작업이 중단되었습니다."}
         if not alive():
             return {"status": "stopped", "detail": "서버를 껐습니다(콘솔 창 종료).", "pids": procs}
@@ -832,7 +837,7 @@ def _stop_payload(host: str, port: int, force: bool = False, pids: dict | None =
         for pid in procs["serve"]:
             _taskkill(pid, force=False)
         time.sleep(3.0)
-        if _OP_CANCEL.is_set():
+        if cancelled():
             return {"status": "cancelled", "detail": "작업이 중단되었습니다."}
         if not alive():
             return {"status": "stopped", "detail": "서버를 껐습니다(정상 종료).", "pids": procs}
@@ -897,6 +902,8 @@ class Controller(QObject):
         # 공식 설정 검사/메모리 계획 중복 실행 방지.
         self._config_check_busy = False
         self._gpu_plan_busy = False
+        # 끄기 작업 중단 신호: shutdown()이 설정하면 _stop_payload가 다음 단계에서 그만둔다.
+        self._op_cancel = threading.Event()
 
     # -- 내부 ---------------------------------------------------------------
     def _submit(self, kind, fn, done_signal, *args):
@@ -986,7 +993,7 @@ class Controller(QObject):
         """종료 시 모든 워커가 실제로 끝날 때까지 기다린다(여러 번 불러도 안전)."""
         # 종료 중 끄기 완료 신호가 재시작 체인을 다시 만들지 않게 먼저 끊는다.
         self._restart_pending = False
-        _OP_CANCEL.set()
+        self._op_cancel.set()
         for w in list(self._workers):
             try:
                 if w.isRunning():
@@ -995,7 +1002,7 @@ class Controller(QObject):
                     w.wait()
             except RuntimeError:
                 pass
-        _OP_CANCEL.clear()
+        self._op_cancel.clear()
         self._workers = []
         self._busy = False
         self._server_busy = False
@@ -1233,7 +1240,8 @@ class Controller(QObject):
             self.error.emit(("stop", "이미 서버 작업이 진행 중입니다."))
             return False
         self._submit("stop", _stop_payload, self.server_stopped,
-                     str(host), int(port), bool(force), dict(pids or {}))
+                     str(host), int(port), bool(force), dict(pids or {}),
+                     self._op_cancel)
         return True
 
     def restart_server(self) -> bool:
@@ -1247,7 +1255,7 @@ class Controller(QObject):
         self._restart_pending = True
         host, port = self._host_port()
         self._submit("stop", _stop_payload, self.server_stopped,
-                     host, port, False, {})
+                     host, port, False, {}, self._op_cancel)
         return True
 
     def force_stop(self, pids: dict | None = None) -> bool:
@@ -1257,7 +1265,7 @@ class Controller(QObject):
             return False
         host, port = self._host_port()
         self._submit("stop", _stop_payload, self.server_stopped,
-                     host, port, True, dict(pids or {}))
+                     host, port, True, dict(pids or {}), self._op_cancel)
         return True
 
     def cancel_server_op(self) -> None:

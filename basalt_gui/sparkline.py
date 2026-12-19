@@ -98,6 +98,12 @@ class Sparkline(QWidget):
         values = self.series.values()
         rect = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         painter = QPainter(self)
+        try:
+            self._paint(painter, values, rect)
+        finally:
+            painter.end()
+
+    def _paint(self, painter, values, rect):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         # 직접 그리는 위젯이라 QSS 배경/테두리는 수동으로 먼저 그린다.
         opt = QStyleOption()
@@ -111,7 +117,6 @@ class Sparkline(QWidget):
             mid = rect.center().y()
             painter.drawLine(QPointF(rect.left(), mid), QPointF(rect.right(), mid))
             self._draw_label(painter, rect)
-            painter.end()
             return
         # 옅은 기준선 두 개: 수치 변화를 읽되 그래프가 카드보다 튀지 않게 한다.
         grid_pen = QPen(QColor("#E2E8F0"), 1, Qt.PenStyle.DotLine)
@@ -149,7 +154,6 @@ class Sparkline(QWidget):
         painter.setBrush(self._color)
         painter.drawEllipse(QRectF(last.x() - 2.2, last.y() - 2.2, 4.4, 4.4))
         self._draw_label(painter, rect)
-        painter.end()
 
     def _draw_label(self, painter, rect: QRectF):
         """그래프 안쪽 왼쪽 위에 '점유'·'VRAM'처럼 역할 단어를 적는다."""

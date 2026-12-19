@@ -56,7 +56,7 @@ class BenchWorker(QThread):
         if busy:
             self.failed.emit(busy)
             return
-        started = bench._stamp()
+        started = bench.stamp()
         lines: list[str] = []
         try:
             self._proc = subprocess.Popen(
@@ -68,8 +68,10 @@ class BenchWorker(QThread):
         except OSError as e:
             self.failed.emit(f"벤치마크 실행 실패: {e}")
             return
+        if self._proc.stdout is None:
+            self.failed.emit("벤치마크 프로세스의 출력을 읽을 수 없습니다.")
+            return
         try:
-            assert self._proc.stdout is not None
             for raw in self._proc.stdout:
                 line = raw.rstrip("\n")
                 lines.append(line)
@@ -80,7 +82,7 @@ class BenchWorker(QThread):
         except Exception as e:  # noqa: BLE001 - 워커 예외로 UI가 죽지 않게
             self.failed.emit(f"벤치마크 도중 오류: {e}")
             return
-        elapsed = bench._stamp() - started
+        elapsed = bench.stamp() - started
         if self._cancelled:
             self.failed.emit("벤치마크를 취소했습니다.")
             return
