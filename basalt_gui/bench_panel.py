@@ -55,7 +55,9 @@ class BenchPanelMixin:
         row = QHBoxLayout()
         row.addWidget(QLabel("모델 팩:"))
         self.bench_model_combo = QComboBox()
-        self.bench_model_combo.setEditable(True)
+        # 설정 탭의 모델 목록처럼 편집 불가: 클릭하면 바로 파일 목록이 열린다
+        # (직접 경로를 넣을 때는 옆의 찾아보기 버튼을 쓴다).
+        self.bench_model_combo.setEditable(False)
         self.bench_model_combo.setToolTip(
             "models 폴더에서 찾은 .basalt 팩이 채워집니다.\n"
             "목록에 없으면 '찾아보기'로 파일을 직접 고르세요.")
