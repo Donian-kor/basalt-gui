@@ -503,6 +503,11 @@ class StatusPanelMixin:
         if index == 1:
             self._refresh_log_view()
             self._render_state(self._last_state, force=True)
+        elif index == 2:
+            # 벤치 탭: 실행 중에 models 폴더가 바뀌어도 실제 파일 목록을 다시 읽는다.
+            refresh = getattr(self, "_refresh_bench_models", None)
+            if callable(refresh):
+                refresh()
 
     def eventFilter(self, obj, event):
         if (obj is getattr(self, "_splitter", None)

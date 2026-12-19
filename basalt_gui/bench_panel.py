@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import bench
+from . import bench, config_io
 from .formatters import _fmt_num
 from .ui_widgets import _bold_header, _set_button_icon
 
@@ -222,8 +222,19 @@ class BenchPanelMixin:
             idx = combo.count() - 1
         combo.setCurrentIndex(idx)
 
+    def _refresh_bench_models(self):
+        """models 폴더를 다시 읽어 실제 파일 목록으로 콤보를 채운다(벤치 탭을 열 때).
+
+        GUI 실행 중에 팩을 추가·삭제해도 설정을 다시 로드하지 않고 최신 목록이 보이게 한다.
+        """
+        try:
+            packs = config_io.list_models(config_io.BASALT_ROOT)
+        except Exception:  # noqa: BLE001 - 목록 실패가 벤치 탭을 막지 않는다
+            return
+        self._sync_bench_models(packs)
+
     def _sync_bench_models(self, packs: list[str]):
-        """설정 로드에서 발견한 모델 팩 목록으로 콤보를 채운다(현재 선택은 유지)."""
+        """발견한 모델 팩 목록으로 콤보를 채운다(현재 선택은 유지)."""
         combo = self.bench_model_combo
         keep = combo.currentText()
         combo.blockSignals(True)
