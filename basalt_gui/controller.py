@@ -1273,7 +1273,9 @@ class Controller(QObject):
                   community_dir_path: str | None = None,
                   host: str | None = None, port: int | None = None,
                   use_config: str | None = None,
-                  decode_timing: bool = False) -> bool:
+                  decode_timing: bool = False,
+                  quality_ref: str | None = None,
+                  quality_smoke: bool = False) -> bool:
         """basalt-bench를 워커에서 실행한다(진행 줄은 bench_line, 결과는 bench_result)."""
         if self._bench_busy:
             self.error.emit(("bench", "이미 벤치마크가 실행 중입니다."))
@@ -1284,7 +1286,9 @@ class Controller(QObject):
         try:
             cmd = bench.build_command(model, community, submitter,
                                       community_dir_path, use_config,
-                                      decode_timing)
+                                      decode_timing,
+                                      quality_ref=quality_ref,
+                                      quality_smoke=quality_smoke)
         except ValueError as e:
             self.error.emit(("bench", str(e)))
             return False
@@ -1292,7 +1296,10 @@ class Controller(QObject):
         label = model or (Path(str(use_config)).name if use_config else "")
         self._bench_busy = True
         self._bench_worker = BenchWorker(cmd, label, community, submitter,
-                                         host, port, parent=self)
+                                         host, port,
+                                         quality_ref=str(quality_ref or ""),
+                                         quality_smoke=quality_smoke,
+                                         parent=self)
         self._bench_worker.line.connect(self.bench_line)
         self._bench_worker.result.connect(self._on_bench_result)
         self._bench_worker.failed.connect(self._on_bench_failed)

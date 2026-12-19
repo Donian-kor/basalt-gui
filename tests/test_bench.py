@@ -128,6 +128,53 @@ def test_build_command_decode_timing(tmp_path):
     assert "--decode-timing" not in bench.build_command(str(pack), False, "")
 
 
+def test_build_command_quality(tmp_path):
+    pack = tmp_path / "m.basalt"
+    pack.write_bytes(b"x")
+    ref = tmp_path / "ref_qwen4_35b_assistant.safetensors"
+    ref.write_bytes(b"x")
+    cmd = bench.build_command(str(pack), False, "", quality_ref=str(ref))
+    assert "--quality" in cmd and str(ref) in cmd
+    assert "--smoke" not in cmd
+    # smoke는 품질 테스트의 빠른 확인 구간을 붙인다.
+    cmd = bench.build_command(str(pack), False, "", quality_ref=str(ref),
+                              quality_smoke=True)
+    assert "--smoke" in cmd
+    # reference 파일이 없으면 실행 전에 거부한다.
+    with pytest.raises(ValueError):
+        bench.build_command(str(pack), False, "",
+                            quality_ref=str(tmp_path / "nope.safetensors"))
+    # smoke만 켜는 것은 의미가 없다.
+    with pytest.raises(ValueError):
+        bench.build_command(str(pack), False, "", quality_smoke=True)
+    # 커뮤니티 제출 모드에서는 --quality를 함께 쓸 수 없다.
+    with pytest.raises(ValueError):
+        bench.build_command(str(pack), True, "Donian-kor", quality_ref=str(ref))
+
+
+def test_parse_quality_output():
+    text = """\
+basalt-bench: starting ...
+KLD mean 0.012345 +/- 0.000678  (naive +/- 0.000123)
+same top-1 95.00 +/- 0.12%   mean dp 1.23 +/- 0.04%   RMS dp 2.34 +/- 0.05%
+PPL 3.1234 +/- 0.0100   base PPL 3.1000 +/- 0.0100   ln(PPL/base) 0.007530 +/- 0.003200   ratio 1.007558 +/- 0.003200
+"""
+    parsed = bench.parse_output(text)
+    q = parsed["quality"]
+    assert q["kld"] == pytest.approx(0.012345)
+    assert q["kld_err"] == pytest.approx(0.000678)
+    assert q["top1"] == pytest.approx(95.0)
+    assert q["ppl"] == pytest.approx(3.1234)
+    assert q["ppl_base"] == pytest.approx(3.1)
+    assert q["ppl_ratio"] == pytest.approx(1.007558)
+    summary = bench.quality_summary(q)
+    assert "KLD 0.0123" in summary
+    assert "top-1 95.00%" in summary
+    assert "PPL 비율 1.0076" in summary
+    # 품질 결과가 없는 출력은 빈 dict다.
+    assert bench.parse_output(SAMPLE_OUTPUT)["quality"] == {}
+
+
 # -- 출력 파싱 ---------------------------------------------------------------
 def test_parse_rows_and_meta():
     parsed = bench.parse_output(SAMPLE_OUTPUT)

@@ -21,7 +21,9 @@ class BenchWorker(QThread):
     failed = Signal(str)    # 실행 실패/거부 사유
 
     def __init__(self, cmd: list[str], model: str, community: bool,
-                 submitter: str, host: str, port: int, parent=None):
+                 submitter: str, host: str, port: int,
+                 quality_ref: str = "", quality_smoke: bool = False,
+                 parent=None):
         super().__init__(parent)
         self._cmd = list(cmd)
         self._model = str(model or "")
@@ -29,6 +31,8 @@ class BenchWorker(QThread):
         self._submitter = str(submitter or "")
         self._host = str(host)
         self._port = int(port)
+        self._quality_ref = str(quality_ref or "")
+        self._quality_smoke = bool(quality_smoke)
         self._proc: subprocess.Popen | None = None
         self._cancelled = False
 
@@ -84,7 +88,9 @@ class BenchWorker(QThread):
         log_path = bench.save_log("\n".join(lines))
         parsed = bench.parse_output("\n".join(lines))
         entry = bench.make_entry(self._model, self._community, self._submitter,
-                                 parsed, int(code), log_path)
+                                 parsed, int(code), log_path,
+                                 quality_ref=self._quality_ref,
+                                 quality_smoke=self._quality_smoke)
         entry["elapsed"] = round(elapsed, 1)
         entry["elapsed_text"] = bench.elapsed_text(elapsed)
         # 2) 커뮤니티 모드에서는 JSON 행도 함께 건네준다(제출 파일 확인용).

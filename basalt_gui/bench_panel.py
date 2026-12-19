@@ -117,6 +117,37 @@ class BenchPanelMixin:
         extra.addStretch(1)
         form.addLayout(extra)
 
+        # 품질 테스트(quality suite): BF16 reference 파일을 고르면 --quality로 실행한다.
+        quality = QHBoxLayout()
+        quality.addWidget(QLabel("품질 테스트 (reference):"))
+        self.bench_quality_ref_edit = QLineEdit()
+        self.bench_quality_ref_edit.setPlaceholderText(
+            "BF16 reference .safetensors 경로 (비우면 품질 테스트를 하지 않습니다)")
+        self.bench_quality_ref_edit.setToolTip(
+            "basalt-bench --quality FILE: KLD / top-1 / PPL을 BF16 원본과 비교합니다.\n"
+            "Qwen4-35B-A3B용 파일은 Hugging Face 데이터셋 jesdga/basalt-quality-v2의\n"
+            "qwen4-35b-a3b/ref_qwen4_35b_assistant.safetensors (약 203 MB)입니다.")
+        self.bench_quality_ref_edit.setAccessibleName("품질 테스트 reference 파일")
+        self.bench_quality_ref_edit.textChanged.connect(
+            self._on_bench_quality_ref_changed)
+        quality.addWidget(self.bench_quality_ref_edit, 1)
+        ref_btn = QPushButton()
+        ref_btn.setProperty("flat", "true")
+        ref_btn.setToolTip("reference 파일(.safetensors)을 직접 선택합니다.")
+        _set_button_icon(ref_btn, QStyle.StandardPixmap.SP_DirOpenIcon,
+                         "reference 파일 찾아보기", icon_only=True)
+        ref_btn.clicked.connect(self._on_bench_browse_quality_ref)
+        self.bench_quality_ref_btn = ref_btn
+        quality.addWidget(ref_btn)
+        smoke = QCheckBox("smoke (빠른 확인)")
+        smoke.setToolTip(
+            "품질 테스트: 21개 대화(약 1.4만 토큰)만 골라 빠르게 확인합니다.\n"
+            "바뀐 것이 있는지 볼 때 쓰고, 실제 비교에는 끄고 전체를 돌리세요.")
+        smoke.setEnabled(False)
+        self.bench_quality_smoke_check = smoke
+        quality.addWidget(smoke)
+        form.addLayout(quality)
+
         self.bench_hint_label = QLabel(
             "측정 전 서버를 끄세요. 엔진을 여러 번 새로 켜며 측정하므로 수 분 걸릴 수 있습니다.")
         self.bench_hint_label.setProperty("hint", "true")
@@ -236,13 +267,48 @@ class BenchPanelMixin:
         if checked and not self.bench_submitter_edit.text().strip():
             # 처음 켤 때 빈칸이면 포커스를 줘 빠뜨리지 않게 한다.
             self.bench_submitter_edit.setFocus()
+        # 커뮤니티 모드에서는 --quality를 함께 쓸 수 없다 - 품질 입력을 잠근다.
+        ref_edit = getattr(self, "bench_quality_ref_edit", None)
+        ref_btn = getattr(self, "bench_quality_ref_btn", None)
+        smoke = getattr(self, "bench_quality_smoke_check", None)
+        if ref_edit is not None:
+            ref_edit.setEnabled(not checked)
+        if ref_btn is not None:
+            ref_btn.setEnabled(not checked)
+        if smoke is not None:
+            has_ref = bool(ref_edit.text().strip()) if ref_edit is not None else False
+            smoke.setEnabled(not checked and has_ref)
 
     def _on_bench_config_toggled(self, checked: bool):
         """설정 파일 모드면 모델 콤보를 잠그고 커뮤니티 모드를 끈다(서로 함께 못 씀)."""
         self.bench_model_combo.setEnabled(not checked)
         if checked and self.bench_community_check.isChecked():
             self.bench_community_check.setChecked(False)
-        self.bench_community_check.setEnabled(not checked)
+        has_quality = bool(getattr(self, "bench_quality_ref_edit", None)
+                           and self.bench_quality_ref_edit.text().strip())
+        self.bench_community_check.setEnabled(not checked and not has_quality)
+
+    def _on_bench_quality_ref_changed(self, text: str):
+        """reference가 있으면 smoke를 열고, 커뮤니티 모드와는 배타로 잠근다."""
+        has_ref = bool(str(text or "").strip())
+        smoke = getattr(self, "bench_quality_smoke_check", None)
+        if smoke is not None:
+            smoke.setEnabled(has_ref)
+            if not has_ref:
+                smoke.setChecked(False)
+        community = getattr(self, "bench_community_check", None)
+        config = getattr(self, "bench_config_check", None)
+        if community is not None:
+            community.setEnabled(
+                not has_ref and not (config is not None and config.isChecked()))
+
+    def _on_bench_browse_quality_ref(self):
+        start = os.path.dirname(self.bench_quality_ref_edit.text().strip()) or ""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "품질 reference 파일 선택", start,
+            "safetensors (*.safetensors);;모든 파일 (*.*)")
+        if path:
+            self.bench_quality_ref_edit.setText(path)
 
     def _on_bench_browse_model(self):
         start = os.path.dirname(str(self.bench_model_combo.currentText() or "")) or ""
@@ -293,6 +359,8 @@ class BenchPanelMixin:
         use_config = (str(getattr(self, "path", "") or "")
                       if self.bench_config_check.isChecked() else None)
         decode_timing = bool(self.bench_decode_timing_check.isChecked())
+        quality_ref = self.bench_quality_ref_edit.text().strip() or None
+        quality_smoke = bool(self.bench_quality_smoke_check.isChecked())
         # 커뮤니티 모드에서는 행 파일을 쓸 폴더를 붙인다(설치 폴더에 community가 있을 때).
         community_dir = None
         if community:
@@ -302,7 +370,9 @@ class BenchPanelMixin:
         ok = self.ctrl.run_bench(model, community, submitter,
                                  community_dir, host, port,
                                  use_config=use_config,
-                                 decode_timing=decode_timing)
+                                 decode_timing=decode_timing,
+                                 quality_ref=quality_ref,
+                                 quality_smoke=quality_smoke)
         if ok:
             self.bench_run_btn.setEnabled(False)
             self.bench_cancel_btn.setEnabled(True)
@@ -337,6 +407,9 @@ class BenchPanelMixin:
         parts = []
         if summary:
             parts.append(summary)
+        quality = bench.quality_summary(entry.get("quality") or {})
+        if quality:
+            parts.append(f"품질: {quality}")
         if took:
             parts.append(f"소요 {took}")
         row_file = entry.get("row_file") or ""
@@ -414,6 +487,8 @@ class BenchPanelMixin:
         if entry.get("community"):
             who = str(entry.get("submitter") or "").strip()
             parts.append(f"커뮤니티{f' · {who}' if who else ''}")
+        if entry.get("quality_ref"):
+            parts.append("품질" + (" · smoke" if entry.get("quality_smoke") else ""))
         code = int(entry.get("exit_code") or 0)
         if code:
             parts.append(f"종료 코드 {code}")
@@ -442,8 +517,10 @@ class BenchPanelMixin:
             return
         self._bench_fill_table(entry)
         summary = entry.get("summary") or ""
+        quality = bench.quality_summary(entry.get("quality") or {})
         took = entry.get("elapsed_text") or ""
-        text = " · ".join(x for x in (summary, f"소요 {took}" if took else "") if x)
+        text = " · ".join(x for x in (summary, f"품질: {quality}" if quality else "",
+                                     f"소요 {took}" if took else "") if x)
         self.bench_summary_label.setText(text or "이전 측정")
         log_path = entry.get("log_path") or ""
         if log_path:

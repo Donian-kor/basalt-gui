@@ -29,6 +29,14 @@ _BUILD_RE = re.compile(r"\bbuild\s+(\w+)\s+power limit\s+([0-9.]+\s*W)", re.IGNO
 _SUMMARY_RE = re.compile(r"^\s*(community-\d+:.*)$")
 # "the run was written to .../01dbae9cf1ae.json"
 _ROWFILE_RE = re.compile(r"run was written to\s+(\S+)")
+# 품질 테스트(quality suite) 요약 줄들.
+# "KLD mean 0.012345 +/- 0.000678  (naive +/- 0.000123)"
+_QUALITY_KLD_RE = re.compile(r"KLD mean\s+([0-9.]+)\s*\+/-\s*([0-9.]+)")
+# "same top-1 95.00 +/- 0.12%   mean dp ..."
+_QUALITY_TOP1_RE = re.compile(r"same top-1\s+([0-9.]+)\s*\+/-\s*([0-9.]+)%")
+# "PPL 3.1234 +/- 0.01   base PPL 3.10 +/- 0.01   ln(PPL/base) ...   ratio 1.007 +/- 0.003"
+_QUALITY_PPL_RE = re.compile(
+    r"PPL\s+([0-9.]+)(?:\s*\+/-\s*[0-9.]+)?\s+base PPL\s+([0-9.]+).*?ratio\s+([0-9.]+)")
 
 # 표의 원본 라벨 → 화면에 보여줄 이름(무엇을 측정한 것인지 바로 읽히게)
 _ROW_LABELS = {
@@ -78,14 +86,30 @@ def community_dir() -> Path | None:
 def build_command(model: str, community: bool, submitter: str,
                   community_dir_path: str | None = None,
                   use_config: str | None = None,
-                  decode_timing: bool = False) -> list[str]:
+                  decode_timing: bool = False,
+                  quality_ref: str | None = None,
+                  quality_smoke: bool = False) -> list[str]:
     """벤치마크 실행 명령을 만든다. 조건에 맞지 않으면 ValueError.
 
     use_config가 있으면 --model 대신 --config로 그 설정 파일(단일 모델 serve 설정)을 쓴다.
     0.9.0부터: --config는 --community와 함께 쓸 수 없다.
     decode_timing(0.9.0 --decode-timing)은 첫 토큰까지의 시간을 단계별로 보고한다.
+    quality_ref가 있으면 품질 테스트(--quality FILE)를, quality_smoke면 smoke 구간(--smoke)을 붙인다.
     """
     exe = str(bench_exe())
+    quality = str(quality_ref or "").strip()
+    if quality:
+        quality_path = Path(quality)
+        if not quality_path.is_absolute():
+            # 모델 경로와 같은 규칙: 상대경로는 Basalt 설치 폴더 기준이다.
+            quality_path = config_io.BASALT_ROOT / quality_path
+        if not quality_path.is_file():
+            raise ValueError(f"품질 reference 파일을 찾을 수 없습니다: {quality_path}")
+        if community:
+            raise ValueError(
+                "커뮤니티 제출 모드에서는 품질 테스트(--quality)를 함께 실행할 수 없습니다.")
+    elif quality_smoke:
+        raise ValueError("smoke는 품질 reference 파일을 골랐을 때만 쓸 수 있습니다.")
     config = str(use_config or "").strip()
     if config:
         config_path = Path(config)
@@ -94,32 +118,34 @@ def build_command(model: str, community: bool, submitter: str,
         if community:
             raise ValueError("--config 모드는 커뮤니티 제출 모드와 함께 쓸 수 없습니다.")
         cmd = [exe, "--config", str(config_path)]
-        if decode_timing:
-            cmd.append("--decode-timing")
-        return cmd
-    model = str(model or "").strip()
-    if not model:
-        raise ValueError("모델 팩 파일(.basalt)을 선택하세요.")
-    model_path = Path(model)
-    if not model_path.is_absolute():
-        # 설정의 모델 경로는 Basalt 설치 폴더 기준 상대경로(models/...)다.
-        model_path = config_io.BASALT_ROOT / model_path
-    if not model_path.exists():
-        raise ValueError(f"모델 팩 파일을 찾을 수 없습니다: {model}")
-    cmd = [exe, "--model", str(model_path)]
-    if community:
-        name = str(submitter or "").strip()
-        if not name:
-            raise ValueError("커뮤니티 제출용 이름(submitter)을 입력하세요.")
-        if " " in name:
-            raise ValueError("submitter 이름에는 공백을 넣을 수 없습니다(최대 40자).")
-        if len(name) > 40:
-            raise ValueError("submitter 이름은 40자 이하여야 합니다.")
-        cmd += ["--community", "--submitter", name]
-        # 행 파일을 쓸 폴더를 직접 지정할 때만 붙인다(기본은 엔진이 아는 곳).
-        target = str(community_dir_path or "").strip()
-        if target:
-            cmd += ["--community-dir", target]
+    else:
+        model = str(model or "").strip()
+        if not model:
+            raise ValueError("모델 팩 파일(.basalt)을 선택하세요.")
+        model_path = Path(model)
+        if not model_path.is_absolute():
+            # 설정의 모델 경로는 Basalt 설치 폴더 기준 상대경로(models/...)다.
+            model_path = config_io.BASALT_ROOT / model_path
+        if not model_path.exists():
+            raise ValueError(f"모델 팩 파일을 찾을 수 없습니다: {model}")
+        cmd = [exe, "--model", str(model_path)]
+        if community:
+            name = str(submitter or "").strip()
+            if not name:
+                raise ValueError("커뮤니티 제출용 이름(submitter)을 입력하세요.")
+            if " " in name:
+                raise ValueError("submitter 이름에는 공백을 넣을 수 없습니다(최대 40자).")
+            if len(name) > 40:
+                raise ValueError("submitter 이름은 40자 이하여야 합니다.")
+            cmd += ["--community", "--submitter", name]
+            # 행 파일을 쓸 폴더를 직접 지정할 때만 붙인다(기본은 엔진이 아는 곳).
+            target = str(community_dir_path or "").strip()
+            if target:
+                cmd += ["--community-dir", target]
+    if quality:
+        cmd += ["--quality", str(quality_path)]
+        if quality_smoke:
+            cmd.append("--smoke")
     if decode_timing:
         cmd.append("--decode-timing")
     return cmd
@@ -176,7 +202,7 @@ def row_help(row: dict) -> str:
 
 
 def parse_output(text: str) -> dict:
-    """basalt-bench 출력 전체에서 표·빌드/전력·요약·행 파일을 뽑는다."""
+    """basalt-bench 출력 전체에서 표·빌드/전력·요약·행 파일·품질 결과를 뽑는다."""
     text = str(text or "")
     version, power = "", ""
     m = _BUILD_RE.search(text)
@@ -198,8 +224,37 @@ def parse_output(text: str) -> dict:
     for line in text.splitlines():
         if "error" in line.lower():
             error = line.strip()
+    # 품질 테스트(quality suite)의 요약 숫자들(없으면 빈 dict).
+    quality: dict = {}
+    m = _QUALITY_KLD_RE.search(text)
+    if m:
+        quality["kld"] = float(m.group(1))
+        quality["kld_err"] = float(m.group(2))
+    m = _QUALITY_TOP1_RE.search(text)
+    if m:
+        quality["top1"] = float(m.group(1))
+        quality["top1_err"] = float(m.group(2))
+    m = _QUALITY_PPL_RE.search(text)
+    if m:
+        quality["ppl"] = float(m.group(1))
+        quality["ppl_base"] = float(m.group(2))
+        quality["ppl_ratio"] = float(m.group(3))
     return {"rows": parse_rows(text), "version": version, "power": power,
-            "summary": summary, "row_file": row_file, "error": error}
+            "summary": summary, "row_file": row_file, "error": error,
+            "quality": quality}
+
+
+def quality_summary(quality: dict) -> str:
+    """품질 결과를 한 줄로: 'KLD 0.0123 · top-1 95.00% · PPL 비율 1.0076'."""
+    q = quality if isinstance(quality, dict) else {}
+    parts = []
+    if isinstance(q.get("kld"), (int, float)):
+        parts.append(f"KLD {q['kld']:.4f}")
+    if isinstance(q.get("top1"), (int, float)):
+        parts.append(f"top-1 {q['top1']:.2f}%")
+    if isinstance(q.get("ppl_ratio"), (int, float)):
+        parts.append(f"PPL 비율 {q['ppl_ratio']:.4f}")
+    return " · ".join(parts)
 
 
 def parse_community_row(text: str) -> dict | None:
@@ -334,7 +389,8 @@ def save_log(text: str, when: datetime | None = None) -> str:
 
 
 def make_entry(model: str, community: bool, submitter: str, parsed: dict,
-               exit_code: int, log_path: str) -> dict:
+               exit_code: int, log_path: str,
+               quality_ref: str = "", quality_smoke: bool = False) -> dict:
     """이력 한 건을 만든다(표시/재조회에 쓰는 정보만 담는다)."""
     return {
         "ts": datetime.now().isoformat(timespec="seconds"),
@@ -347,6 +403,9 @@ def make_entry(model: str, community: bool, submitter: str, parsed: dict,
         "summary": parsed.get("summary", ""),
         "error": parsed.get("error", ""),
         "rows": parsed.get("rows", []),
+        "quality": parsed.get("quality", {}),
+        "quality_ref": str(quality_ref or ""),
+        "quality_smoke": bool(quality_smoke),
         "row_file": parsed.get("row_file", ""),
         "log_path": log_path,
     }
@@ -364,8 +423,16 @@ def format_entry_label(entry: dict) -> str:
                    if r.get("name") == "tg conv"
                    or r.get("label") in ("decode conv", "생성 · 대화")), None) or {}
     tps = decode.get("tps")
-    speed = f"decode {tps:.0f} t/s" if isinstance(tps, (int, float)) else "완료"
+    if isinstance(tps, (int, float)):
+        speed = f"decode {tps:.0f} t/s"
+    elif entry.get("quality"):
+        # 품질 테스트만 돌린 기록은 속도 행이 없다 - 품질 숫자를 보여준다.
+        speed = quality_summary(entry["quality"]) or "품질 완료"
+    else:
+        speed = "완료"
     tag = entry.get("submitter") or ("community" if entry.get("community") else "일반")
+    if entry.get("quality_ref"):
+        tag += " · 품질"
     return f"[{stamp}] {model} · {speed} · {tag}"
 
 
