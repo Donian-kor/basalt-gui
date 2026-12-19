@@ -146,6 +146,25 @@ class BenchPanelMixin:
         act.addWidget(self.bench_status_label, 1)
         col.addLayout(act)
 
+        # 2b) 이전 측정 이력(실행/취소 버튼 바로 아래).
+        hist = QHBoxLayout()
+        hist.addWidget(QLabel("이전 측정:"))
+        self.bench_history_combo = QComboBox()
+        self.bench_history_combo.setToolTip("최근 20건이 저장됩니다.\n"
+                                            "고르면 그때의 결과와 로그를 다시 보여줍니다.")
+        self.bench_history_combo.setAccessibleName("이전 측정 이력")
+        self.bench_history_combo.currentIndexChanged.connect(
+            self._on_bench_history_changed)
+        hist.addWidget(self.bench_history_combo, 1)
+        open_dir_btn = QPushButton()
+        open_dir_btn.setProperty("flat", "true")
+        open_dir_btn.setToolTip("측정 로그가 모인 폴더를 엽니다.")
+        _set_button_icon(open_dir_btn, QStyle.StandardPixmap.SP_DirIcon,
+                         "측정 로그 폴더 열기", icon_only=True)
+        open_dir_btn.clicked.connect(self._on_bench_open_dir)
+        hist.addWidget(open_dir_btn)
+        col.addLayout(hist)
+
         # 3) 결과 표.
         res_box = QGroupBox("측정 결과")
         res_col = QVBoxLayout(res_box)
@@ -183,25 +202,6 @@ class BenchPanelMixin:
         self.bench_log.setAccessibleName("벤치마크 원시 로그")
         log_col.addWidget(self.bench_log)
         col.addWidget(log_box, 2)
-
-        # 5) 이전 측정 이력.
-        hist = QHBoxLayout()
-        hist.addWidget(QLabel("이전 측정:"))
-        self.bench_history_combo = QComboBox()
-        self.bench_history_combo.setToolTip("최근 20건이 저장됩니다.\n"
-                                            "고르면 그때의 결과와 로그를 다시 보여줍니다.")
-        self.bench_history_combo.setAccessibleName("이전 측정 이력")
-        self.bench_history_combo.currentIndexChanged.connect(
-            self._on_bench_history_changed)
-        hist.addWidget(self.bench_history_combo, 1)
-        open_dir_btn = QPushButton()
-        open_dir_btn.setProperty("flat", "true")
-        open_dir_btn.setToolTip("측정 로그가 모인 폴더를 엽니다.")
-        _set_button_icon(open_dir_btn, QStyle.StandardPixmap.SP_DirIcon,
-                         "측정 로그 폴더 열기", icon_only=True)
-        open_dir_btn.clicked.connect(self._on_bench_open_dir)
-        hist.addWidget(open_dir_btn)
-        col.addLayout(hist)
 
         self._refresh_bench_history()
         return page
