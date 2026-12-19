@@ -444,7 +444,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         form = QWidget()
-        form.setMinimumWidth(940)  # 좁은 창에서는 입력을 구기지 말고 가로 스크롤을 제공한다.
+        form.setMinimumWidth(1120)  # 이보다 좁으면 글자를 자르는 대신 가로 스크롤을 제공한다.
         form_layout = QHBoxLayout(form)
         form_layout.setContentsMargins(2, 2, 2, 2)
         form_layout.setSpacing(6)
@@ -456,14 +456,14 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
             box = QGroupBox(title)
             grid = QGridLayout(box)
             grid.setContentsMargins(8, 2, 8, 4)
-            grid.setHorizontalSpacing(2)
-            grid.setVerticalSpacing(2)
+            grid.setHorizontalSpacing(1)
+            grid.setVerticalSpacing(1)
             for c in range(per_row):
                 base = c * 4
                 grid.setColumnMinimumWidth(base, 40)      # 라벨(내용에 맞게, 최대 82)
-                grid.setColumnMinimumWidth(base + 1, 80)  # 입력
+                grid.setColumnMinimumWidth(base + 1, 76)  # 입력
                 grid.setColumnMinimumWidth(base + 2, 22)  # 찾기 버튼
-                grid.setColumnMinimumWidth(base + 3, 24)  # 추천 버튼
+                grid.setColumnMinimumWidth(base + 3, 20)  # 추천 버튼
                 grid.setColumnStretch(base + 1, 1)
             r, cell_in_row = 0, 0
             for f in FIELDS:
@@ -475,8 +475,10 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                     cell_in_row = 0
                 base = cell_in_row * 4
                 label = QLabel(f.label)
-                label.setWordWrap(False)
-                label.setMaximumWidth(76)  # 넘치면 잘리고 전체 문구는 툴팁에 있다
+                label.setProperty("fieldLabel", "true")  # 작은 글꼴(한 줄에 들어가게)
+                label.setWordWrap(True)  # 그래도 넘치면 앞부분이 잘리지 않고 2줄로 표시
+                label.setMinimumWidth(88)
+                label.setMaximumWidth(92)
                 label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 label.setToolTip(_field_tooltip(f))
                 grid.addWidget(label, r, base)
@@ -484,6 +486,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                 w = self._make_input(f)
                 # 긴 경로 등 내용이 sizeHint를 키워 폼 폭을 밀지 않게 한다(열 stretch가 폭을 결정).
                 w.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+                w.setProperty("compact", "true")  # 낮은 입력칸(세로 공간 절약)
                 w.setToolTip(_field_tooltip(f))
                 self._watch_field_changes(w)
                 if wide:
@@ -493,11 +496,11 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                         grid.addWidget(self._make_model_browse_button(), r, cols - 2)
                     else:
                         grid.addWidget(self._make_profile_browse_button(), r, cols - 2)
+                    grid.addWidget(self._make_rec_button(f), r, cols - 1)
                 else:
-                    w.setMinimumWidth(80)
+                    w.setMinimumWidth(76)
                     grid.addWidget(w, r, base + 1)
-                rec_btn = self._make_rec_button(f)
-                grid.addWidget(rec_btn, r, cols - 1)
+                    grid.addWidget(self._make_rec_button(f), r, base + 3)
                 self.inputs[f.path] = w
                 if wide:
                     r += 1
@@ -628,7 +631,6 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
     def _make_rec_button(self, f: Field):
         # 좁은 다단 배치를 위해 아이콘 전용 버튼으로 둔다(툴팁이 값을 설명한다).
         rec = QPushButton()
-        rec.setFixedSize(24, 24)
         rec.setProperty("recommend", "true")
         rec_value = self._recommended_value(f)
         if rec_value is not None:
@@ -644,6 +646,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         rec.setToolTip(f"{_field_tooltip(f)}\n{rec_tip}")
         _set_button_icon(rec, QStyle.StandardPixmap.SP_DialogApplyButton,
                          f"{f.label} 추천값 적용", icon_only=True)
+        rec.setFixedSize(20, 20)  # _set_button_icon의 30x30을 압축 배치용으로 줄인다
         rec.setEnabled(rec_value is not None)
         rec.clicked.connect(partial(self._apply_recommend, f))
         self.rec_btns.append((rec, f))
@@ -656,6 +659,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         browse.setToolTip(tooltip)
         _set_button_icon(browse, QStyle.StandardPixmap.SP_DialogOpenButton,
                          accessible_name, icon_only=True)
+        browse.setFixedSize(22, 22)  # 압축 배치용
         browse.clicked.connect(callback)
         return browse
 

@@ -274,6 +274,20 @@ QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabl
 }}
 QComboBox::drop-down {{ border: none; width: 24px; }}
 QSpinBox::up-button, QSpinBox::down-button {{ width: 16px; height: 14px; }}
+/* 설정 폼의 다단 압축 배치용 라벨: 좁은 칸에서도 한 줄에 들어가게 작게 그린다. */
+QLabel[fieldLabel="true"] {{ font-size: 8pt; color: #475569; }}
+/* 설정 폼의 다단 압축 배치용: 한 화면에 들어가도록 입력칸을 낮게 그린다. */
+QLineEdit[compact="true"], QComboBox[compact="true"],
+QSpinBox[compact="true"], QDoubleSpinBox[compact="true"] {{
+    padding: 1px 5px;
+    min-height: 15px;
+    border-radius: 5px;
+}}
+QComboBox[compact="true"]::drop-down {{ width: 18px; }}
+QSpinBox[compact="true"]::up-button, QSpinBox[compact="true"]::down-button,
+QDoubleSpinBox[compact="true"]::up-button, QDoubleSpinBox[compact="true"]::down-button {{
+    width: 13px; height: 9px;
+}}
 QTableWidget, QPlainTextEdit {{
     border: 1px solid #E8EEF5;
     border-radius: 6px;

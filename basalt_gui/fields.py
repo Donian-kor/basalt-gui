@@ -58,7 +58,7 @@ FIELDS: list[Field] = [
           "4bit 계열은 --kv-resident 옵션과 병행할 수 없는 조합이 있습니다.\n"
           "0.8.0부터 q4_0은 Qwen4·Flash-Next에서 제거됐으므로 nvfp4를 쓰세요.",
           "nvfp4", ("fp16", "int8", "nvfp4", "k8v4", "k8v5")),
-    Field(("models", 0, "max-context"), "컨텍스트 상한", "int",
+    Field(("models", 0, "max-context"), "컨텍스트", "int",
           "한 대화가 기억할 수 있는 최대 토큰 수. 모델이 지원하는 최대값 이하로 설정합니다.\n"
           "키울수록 KV 메모리가 늘고 전문가 캐시가 줄어 느려질 수 있습니다.\n"
           "프롬프트가 이 한도를 넘으면 요청이 거부될 수 있습니다.",
@@ -67,13 +67,13 @@ FIELDS: list[Field] = [
           "동시에 처리할 요청 수. 1이면 한 요청에 카드 전체를 쓰고 나머지는 순서를 기다립니다.\n"
           "2 이상이면 슬롯마다 상태와 배치 공간을 나눠 시작 메모리가 늘어납니다.",
           1, lo=1, hi=64),
-    Field(("models", 0, "kv-pool"), "KV 풀 바닥값", "line",
+    Field(("models", 0, "kv-pool"), "KV 풀", "line",
           "0.8.0부터 새로 생긴 항목. 비워 두면 기본값(on)처럼 동작합니다.\n"
           "on = 대화 길이에 따라 KV 풀을 늘렸다 줄입니다.\n"
           "full = 슬롯마다 컨텍스트 전체를 시작부터 확보합니다(시작이 무겁고 전문가 캐시가 줄 수 있습니다).\n"
           "숫자(300000)나 32k·1M 같은 토큰 수는 그만큼을 시작부터 확보합니다. 너무 크게 잡으면 시작이 거부될 수 있습니다.", None),
     # ---- 모델: 예측·이미지 ----
-    Field(("models", 0, "drafter"), "예측 드래프터", "combo",
+    Field(("models", 0, "drafter"), "드래프터", "combo",
           "다음 토큰을 미리 예측하는 장치.\n"
           "mtp = 모델에 들어 있는 원본 예측 레이어입니다.\n"
           "dflash2 = 별도 블록 예측기입니다. 한 장에서는 기본값인 경우가 많습니다.\n"
@@ -81,7 +81,7 @@ FIELDS: list[Field] = [
           "0.9.0부터 레이어 분리(split)에서는 DFlash 2가 기본입니다(mtp를 쓰려면 drafter를 mtp로).\n"
           "어느 쪽이 빠른지 모델 팩 구성과 카드 수에 따라 다릅니다.",
           "mtp", ("mtp", "dflash2", "dmtp")),
-    Field(("models", 0, "spec"), "예측 창(spec)", "int",
+    Field(("models", 0, "spec"), "예측 창", "int",
           "한 번에 검증할 예측 토큰 수.\n"
           "0 또는 1이면 예측을 끄고 드래프터를 로드하지 않습니다(메모리 절약, 느려질 수 있음).\n"
           "2 이상이면 예측+검증을 켭니다. 모델별 기본값이 다릅니다(예: Mistral 5 Nano MTP 기본 4, Qwen3.8-27B는 최대 16).\n"
@@ -90,7 +90,7 @@ FIELDS: list[Field] = [
     Field(("models", 0, "fit-max-tokens"), "생성분 맞춤", "check",
           "프롬프트+생성이 컨텍스트를 넘지 않도록 max_tokens를 맞춥니다.\n"
           "꺼두면 한도 초과 요청이 오류가 날 수 있습니다.", True),
-    Field(("models", 0, "vision"), "이미지 인코더", "combo",
+    Field(("models", 0, "vision"), "이미지", "combo",
           "off = 이미지 입력 끔. 이미지가 들어간 요청은 오류가 납니다.\n"
           "dynamic = 엔진 내부 GPU 인코딩, cpu = 별도 프로세스(느림), 숫자 = 해당 GPU 사이드카.\n"
           "이미지를 쓸 일이 있으면 off가 아닌 값을 고르세요.\n"
@@ -138,7 +138,7 @@ FIELDS: list[Field] = [
     Field(("models", 0, "answer-room"), "답변 공간", "line",
           "생각을 닫고 답변을 쓸 몫으로 남기는 출력 토큰입니다. auto = 자동, 숫자 = 고정(0 = 없음).\n"
           "auto(기본값)는 thinking을 동적으로 제한해 답변 공간을 확보합니다.", "auto"),
-    Field(("models", 0, "thinking-max-codeblocks"), "생각 블록 제한", "int",
+    Field(("models", 0, "thinking-max-codeblocks"), "생각 블록", "int",
           "답변 전 생각(추론) 구간에서 완성된 코드블록(```) 개수 상한.\n"
           "이 개수에 도달하면 생각을 닫고 답변으로 넘어갑니다. 0 = 끄기.\n"
           "코드 초안을 반복해 쓰는 무한 루프를 막는 안전장치입니다. 공식 예시는 6~8개입니다.",
@@ -158,17 +158,17 @@ FIELDS: list[Field] = [
           "도구 호출·JSON 형식을 엔진 안에서 스키마에 맞게 강제합니다.\n"
           "끄면 지원하지 않는 JSON 형식 요청은 400으로 거부됩니다.", False),
     # ---- 엔진: 메모리 ----
-    Field(("engine", "vram-reserve-mib"), "VRAM 예비(MiB)", "int",
+    Field(("engine", "vram-reserve-mib"), "VRAM 예비", "int",
           "그래프·임시 버퍼·헤드용으로 메인 카드에 남겨둘 VRAM입니다.\n"
           "Windows에서는 256MiB 미만으로 설정하면 엔진이 256MiB로 올립니다.\n"
           "너무 크게 잡으면 전문가 캐시에 쓸 공간이 줄어듭니다.",
           1024, lo=0, hi=4096, step=256),
-    Field(("engine", "ram-reserve-mib"), "RAM 가드(MiB)", "int",
+    Field(("engine", "ram-reserve-mib"), "RAM 가드", "int",
           "시스템 전체가 쓸 수 있도록 남겨둘 여유 RAM입니다(공식 기본값 2048).\n"
           "여유 RAM이 이보다 낮아지면 요청이 최대 30초 대기하고, 심각하면 실패합니다.\n"
           "0이면 이 가드를 끕니다.",
           4096, lo=0, hi=32768, step=256),
-    Field(("engine", "resident-budget-gib"), "RAM 예산(GiB)", "int",
+    Field(("engine", "resident-budget-gib"), "RAM 예산", "int",
           "RAM에 고정해 둘 전문가(GPU 캐시에 못 담은 전문가)의 상한입니다. 뜨거운 전문가부터 채웁니다.\n"
           "엔진 자동값은 이 키를 설정 파일에 넣지 않을 때 쓰입니다.\n"
           "너무 크게 잡으면 RAM 부족으로 시작이 거절되거나 경고가 날 수 있습니다.",
@@ -178,12 +178,12 @@ FIELDS: list[Field] = [
           "숫자를 넣으면 그 개수를 정확히 씁니다(부족하면 시작이 거부됩니다 — 이 모델은 토큰 1개 처리에 320개 필요).\n"
           "VRAM을 아끼려면 320(가장 느림)~640처럼 작게 잡으세요. 줄인 만큼 남는 VRAM은 KV(컨텍스트)에 돌아갑니다.\n"
           "대신 전문가를 RAM·SSD에서 매 토큰 읽으므로 디코딩이 느려집니다.", None),
-    Field(("engine", "checkpoint-pool-mib"), "체크포인트(MiB)", "int",
+    Field(("engine", "checkpoint-pool-mib"), "체크포인트", "int",
           "모든 슬롯의 체크포인트가 공유하는 고정 RAM 풀입니다(공식 기본값 4096MiB).\n"
           "풀을 넘기면 오래된 체크포인트부터 사라집니다.\n"
           "너무 작게 잡으면 시작이 멈출 수 있습니다.",
           2048, lo=128, hi=16384, step=256),
-    Field(PEER_RESERVE_PATH, "peer 예비(MiB)", "line",
+    Field(PEER_RESERVE_PATH, "peer 예비", "line",
           "0.9.0부터: 각 peer 카드가 전문가·프롬프트 버퍼 뒤에 남겨 둘 VRAM입니다.\n"
           "숫자 하나면 모든 peer에 같은 값, '1024, 2048'처럼 쉼표로 쓰면 gpu 순서대로 카드별 값입니다.\n"
           "화면을 띄우는 카드를 peer로 쓸 때 더 크게 잡습니다. 비우면 기본값입니다.", None),
@@ -192,7 +192,7 @@ FIELDS: list[Field] = [
           "학습된 전문가 배치(어떤 전문가를 VRAM에 올릴지)를 저장할 경로입니다.\n"
           "다음 시작 때 이 배치를 참고해 더 빨리 올릴 수 있습니다.\n"
           "data/profiles 폴더의 .prof 파일 중에서 고릅니다. 폴더 밖 파일은 찾아보기로 고를 수 있습니다.", None),
-    Field(("engine", "expert-profile-save-every"), "프로필 저장(분)", "int",
+    Field(("engine", "expert-profile-save-every"), "프로필(분)", "int",
           "0.9.0부터: 학습된 전문가 배치를 요청 사이에 이 간격(분)으로 저장합니다(공식 기본값 10분).\n"
           "저장은 마지막 요청이 끝난 뒤에 합니다. 0이면 종료할 때만 저장합니다.",
           10, lo=0, hi=1440),
@@ -210,12 +210,12 @@ FIELDS: list[Field] = [
           "direct = SSD에서 직접 읽습니다(기본). ram = 시작 때 RAM에 올려 둡니다.\n"
           "회전식 디스크에서는 ram을 권장합니다.",
           "direct", ("direct", "ram")),
-    Field(("engine", "stall-seconds"), "응답 제한(초)", "int",
+    Field(("engine", "stall-seconds"), "응답 제한", "int",
           "엔진이 이 시간 동안 토큰·프롬프트 청크·검증 윈도우 반응이 없으면 멈춘 것으로 보고 종료합니다(기본 60초).\n"
           "SSD에서 전문가를 읽는 긴 프롬프트는 더 길게 잡을 수 있습니다.",
           300, lo=30, hi=3600),
     # ---- 엔진: 대화·다중 카드 ----
-    Field(("engine", "conversation-idle-seconds"), "대화 만료(초)", "int",
+    Field(("engine", "conversation-idle-seconds"), "대화 만료", "int",
           "0.9.0부터: 이 시간(초) 동안 새 턴이 없는 대화를 VRAM에서 내립니다(기본 0 = 내리지 않음).\n"
           "RAM이나 디스크 캐시가 받아 주면 그쪽으로 옮기고, 아니면 버립니다. KV와 전문가 캐시 공간이 돌아옵니다.\n"
           "버려진 대화가 메모리를 붙잡는 것을 막고, 다음 요청은 다시 프롬프트를 읽습니다.",
