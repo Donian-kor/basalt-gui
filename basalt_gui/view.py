@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QStyle,
     QTabWidget,
@@ -326,22 +327,27 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         server_col = QVBoxLayout(server_box)
         server_col.setContentsMargins(10, 4, 10, 8)
         server_col.setSpacing(8)
-        conn_row = QHBoxLayout()
-        conn_row.setSpacing(8)
-        conn_row2 = QHBoxLayout()
-        conn_row2.setSpacing(8)
-        # 첫 줄은 자주 쓰는 주소/포트만, 둘째 줄은 0.8.0 신설 항목을 둔다(한 줄이 너무 길어지는 것 방지).
-        _server_first = {("server", "host"), ("server", "port"), ("server", "open")}
+        conn_rows = [QHBoxLayout(), QHBoxLayout(), QHBoxLayout()]
+        for _row in conn_rows:
+            _row.setSpacing(8)
+        # 1줄 = 주소/포트, 2줄 = 웹 포트·대기열, 3줄 = 나머지(0.9.0 신설 포함).
+        _server_row_of = {
+            ("server", "host"): 0, ("server", "port"): 0, ("server", "open"): 0,
+            ("server", "web-host"): 1, ("server", "web-port"): 1,
+            ("server", "max-loaded-models"): 1, ("server", "max-queue"): 1,
+            ("server", "queue-timeout"): 1, ("server", "pool-spread"): 1,
+        }
         _server_widths = {
             ("server", "host"): 160, ("server", "port"): 110,
             ("server", "web-host"): 120, ("server", "web-port"): 70,
             ("server", "max-loaded-models"): 60, ("server", "max-queue"): 80,
-            ("server", "queue-timeout"): 80,
+            ("server", "queue-timeout"): 80, ("server", "health-loading"): 64,
+            ("server", "totals-file"): 170,
         }
         for f in FIELDS:
             if f.path[:1] != ("server",):
                 continue
-            row = conn_row if f.path in _server_first else conn_row2
+            row = conn_rows[_server_row_of.get(f.path, 2)]
             label = QLabel(f.label)
             label.setToolTip(_field_tooltip(f))
             w = self._make_input(f)
@@ -358,10 +364,9 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                 if f.path in _server_widths:
                     w.setFixedWidth(_server_widths[f.path])
                 row.addWidget(w)
-        conn_row.addStretch(1)
-        conn_row2.addStretch(1)
-        server_col.addLayout(conn_row)
-        server_col.addLayout(conn_row2)
+        for _row in conn_rows:
+            _row.addStretch(1)
+            server_col.addLayout(_row)
 
         action_row = QHBoxLayout()
         action_row.setSpacing(8)
@@ -434,74 +439,92 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         server_col.addLayout(action_row)
         outer.addWidget(server_box)
 
-        # 폼 섹션들(스크롤): 모델/엔진을 가로 2단으로 나란히 배치(서버는 위 섹션에서 따로 만듦)
+        # 폼 섹션들(스크롤): 모델은 3열, 엔진은 2열로 빽빽하게 배치해 한 화면에 들어오게 한다.
+        # 모델 파일·프로필 경로처럼 긴 입력은 한 줄 전체(wide)를 쓴다.
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         form = QWidget()
         form.setMinimumWidth(940)  # 좁은 창에서는 입력을 구기지 말고 가로 스크롤을 제공한다.
         form_layout = QHBoxLayout(form)
-        form_layout.setContentsMargins(4, 4, 4, 4)
-        form_layout.setSpacing(12)
+        form_layout.setContentsMargins(2, 2, 2, 2)
+        form_layout.setSpacing(6)
         for title, _prefix in SECTIONS:
             if title == "서버":
                 continue
+            per_row = 3 if title == "모델" else 2
+            cols = per_row * 4                       # 칸마다 라벨·입력·찾기·추천 4열
             box = QGroupBox(title)
             grid = QGridLayout(box)
-            grid.setContentsMargins(10, 6, 10, 10)
-            grid.setColumnMinimumWidth(1, 260)
-            grid.setColumnMinimumWidth(2, 36)   # 모델 찾기 버튼 전용 열
-            grid.setColumnMinimumWidth(3, 58)   # 추천 버튼 열을 모든 행에서 고정
-            grid.setColumnStretch(1, 1)
-            grid.setHorizontalSpacing(10)
-            grid.setVerticalSpacing(5)
-            r = 0
+            grid.setContentsMargins(8, 2, 8, 4)
+            grid.setHorizontalSpacing(2)
+            grid.setVerticalSpacing(2)
+            for c in range(per_row):
+                base = c * 4
+                grid.setColumnMinimumWidth(base, 40)      # 라벨(내용에 맞게, 최대 82)
+                grid.setColumnMinimumWidth(base + 1, 80)  # 입력
+                grid.setColumnMinimumWidth(base + 2, 22)  # 찾기 버튼
+                grid.setColumnMinimumWidth(base + 3, 24)  # 추천 버튼
+                grid.setColumnStretch(base + 1, 1)
+            r, cell_in_row = 0, 0
             for f in FIELDS:
                 if not f.path[:len(_prefix)] == _prefix:
                     continue
+                wide = f.path in (MODEL_PATH, PROFILE_PATH)
+                if wide and cell_in_row:
+                    r += 1
+                    cell_in_row = 0
+                base = cell_in_row * 4
                 label = QLabel(f.label)
-                label.setWordWrap(True)
-                label.setMinimumWidth(140)
+                label.setWordWrap(False)
+                label.setMaximumWidth(76)  # 넘치면 잘리고 전체 문구는 툴팁에 있다
                 label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 label.setToolTip(_field_tooltip(f))
-                grid.addWidget(label, r, 0)
+                grid.addWidget(label, r, base)
                 self._field_labels[f.path] = label
                 w = self._make_input(f)
-                # 같은 패널의 모든 항목이 같은 입력 폭을 쓰고 버튼 오른쪽 끝도 맞춘다.
-                w.setMinimumWidth(170)
+                # 긴 경로 등 내용이 sizeHint를 키워 폼 폭을 밀지 않게 한다(열 stretch가 폭을 결정).
+                w.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
                 w.setToolTip(_field_tooltip(f))
                 self._watch_field_changes(w)
-                grid.addWidget(w, r, 1)
-                if f.path == MODEL_PATH:
-                    # 모델 파일은 드롭다운 입력칸 하나만 두고, 그 옆에서 바로 찾아본다.
-                    grid.addWidget(self._make_model_browse_button(), r, 2)
-                elif f.path == PROFILE_PATH:
-                    grid.addWidget(self._make_profile_browse_button(), r, 2)
+                if wide:
+                    # 긴 경로 입력은 한 줄 전체를 쓰고, 찾기·추천 버튼은 오른쪽 끝에 둔다.
+                    grid.addWidget(w, r, base + 1, 1, cols - 3)
+                    if f.path == MODEL_PATH:
+                        grid.addWidget(self._make_model_browse_button(), r, cols - 2)
+                    else:
+                        grid.addWidget(self._make_profile_browse_button(), r, cols - 2)
+                else:
+                    w.setMinimumWidth(80)
+                    grid.addWidget(w, r, base + 1)
                 rec_btn = self._make_rec_button(f)
-                grid.addWidget(rec_btn, r, 3)
+                grid.addWidget(rec_btn, r, cols - 1)
                 self.inputs[f.path] = w
-                r += 1
+                if wide:
+                    r += 1
+                else:
+                    cell_in_row += 1
+                    if cell_in_row >= per_row:
+                        r += 1
+                        cell_in_row = 0
             # 항목이 많은 모델 패널을 조금 더 넓게 두고 높이는 내용만큼만 차지한다.
             form_layout.addWidget(box, 3 if title == "모델" else 2, Qt.AlignTop)
         scroll.setWidget(form)
         outer.addWidget(scroll, 1)
 
-        # 되돌리기 줄
-        restore_row = QHBoxLayout()
-        restore_row.addWidget(QLabel("백업에서 되돌리기"))
+        # 되돌리기 + 저장 줄: 세로 공간을 아끼려고 한 줄에 둔다.
+        btn_row = QHBoxLayout()
+        btn_row.addWidget(QLabel("백업"))
         self.backup_combo = QComboBox()
         self.backup_combo.setAccessibleName("백업 파일 선택")
-        restore_row.addWidget(self.backup_combo, 1)
-        restore_btn = QPushButton("이 백업으로 되돌리기")
+        btn_row.addWidget(self.backup_combo, 1)
+        restore_btn = QPushButton()
         restore_btn.setProperty("flat", "true")
         _set_button_icon(restore_btn, QStyle.StandardPixmap.SP_DialogResetButton,
-                         "선택한 백업으로 되돌리기")
+                         "선택한 백업으로 되돌리기", icon_only=True)
+        restore_btn.setToolTip("선택한 백업으로 되돌리기")
         restore_btn.clicked.connect(self._on_restore)
-        restore_row.addWidget(restore_btn)
+        btn_row.addWidget(restore_btn)
         self.restore_btn = restore_btn
-        outer.addLayout(restore_row)
-
-        # 저장 줄
-        btn_row = QHBoxLayout()
         btn_row.addStretch(1)
         save_btn = QPushButton("저장")
         save_btn.setMinimumWidth(104)
@@ -603,8 +626,9 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         return config_io.UNIVERSAL_RECOMMENDATIONS.get(f.path)
 
     def _make_rec_button(self, f: Field):
-        rec = QPushButton("추천")
-        rec.setFixedSize(58, 30)
+        # 좁은 다단 배치를 위해 아이콘 전용 버튼으로 둔다(툴팁이 값을 설명한다).
+        rec = QPushButton()
+        rec.setFixedSize(24, 24)
         rec.setProperty("recommend", "true")
         rec_value = self._recommended_value(f)
         if rec_value is not None:
@@ -619,7 +643,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
             rec_tip = "추천값 없음"
         rec.setToolTip(f"{_field_tooltip(f)}\n{rec_tip}")
         _set_button_icon(rec, QStyle.StandardPixmap.SP_DialogApplyButton,
-                         f"{f.label} 추천값 적용")
+                         f"{f.label} 추천값 적용", icon_only=True)
         rec.setEnabled(rec_value is not None)
         rec.clicked.connect(partial(self._apply_recommend, f))
         self.rec_btns.append((rec, f))
