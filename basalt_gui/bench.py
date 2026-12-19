@@ -258,6 +258,19 @@ def load_history() -> list[dict]:
     return [x for x in data if isinstance(x, dict)]
 
 
+def history_with_logs(history: list[dict]) -> list[dict]:
+    """로그 파일이 사라진 측정 기록을 뺀 목록을 돌려준다(다시 열어 볼 수 없는 기록).
+
+    log_path가 없는 기록은 결과 표만으로도 볼 수 있으므로 남긴다.
+    """
+    out = []
+    for entry in history:
+        log_path = str(entry.get("log_path") or "")
+        if not log_path or Path(log_path).exists():
+            out.append(entry)
+    return out
+
+
 def append_history(entry: dict, limit: int = HISTORY_LIMIT) -> list[dict]:
     """이력 앞에 새 기록을 넣고 상한만 남겨 저장한다(최신이 0번)."""
     history = [entry] + load_history()

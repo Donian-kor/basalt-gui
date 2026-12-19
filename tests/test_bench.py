@@ -197,6 +197,18 @@ def test_load_history_empty_when_missing(tmp_appdata):
     assert bench.load_history() == []
 
 
+def test_history_with_logs_hides_missing_files(tmp_path):
+    existing = tmp_path / "ok.log"
+    existing.write_text("x", encoding="utf-8")
+    history = [
+        {"ts": "1", "log_path": str(existing)},
+        {"ts": "2", "log_path": str(tmp_path / "gone.log")},
+        {"ts": "3", "log_path": ""},
+    ]
+    kept = bench.history_with_logs(history)
+    assert [e["ts"] for e in kept] == ["1", "3"]
+
+
 def test_save_log_rotates(tmp_appdata):
     last = None
     for _ in range(bench.LOG_LIMIT + 3):

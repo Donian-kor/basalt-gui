@@ -416,6 +416,8 @@ class BenchPanelMixin:
             history = bench.load_history()
         except OSError:
             history = []
+        # 로그 파일이 사라진 측정은 목록에서 숨긴다(다시 열어 볼 수 없음).
+        history = bench.history_with_logs(history)
         self.bench_history_combo.blockSignals(True)
         self.bench_history_combo.clear()
         for entry in history:
