@@ -57,8 +57,8 @@ from .window_state import (
     _save_table_widths, _save_window_geometry,
 )
 from .fields import (
-    EXPERT_CACHE_PATH, FIELDS, KV_POOL_PATH, MODEL_PATH, PEER_RESERVE_PATH, PROFILE_PATH, SECTIONS,
-    Field,
+    EXPERT_CACHE_PATH, FIELDS, KV_POOL_PATH, MODEL_PATH, PEER_RESERVE_PATH, PROFILE_PATH,
+    SEED_PATH, SECTIONS, Field,
     _field_tooltip,
 )
 
@@ -85,15 +85,23 @@ def _kv_pool_value(text):
     return t
 
 
-def _expert_cache_value(text):
-    """전문가 VRAM 캐시 입력칸 글자를 설정값(int 또는 'auto' 문자열)으로 바꾼다(0.8.0 신설 항목)."""
+def _optional_int_value(text):
+    """입력칸 글자를 ''(빈 값) | int | 글자 그대로 로 바꾼다(선택 숫자 항목 공통).
+
+    빈 값은 호출부가 '항목 삭제'로 처리해 엔진 기본값을 쓰게 한다.
+    """
     t = str(text or "").strip()
     if t.isdigit():
         try:
             return int(t)
         except ValueError:
             return t
-    return t  # 'auto' 등은 그대로 보낸다(엔진이 N|auto를 받는다)
+    return t
+
+
+def _expert_cache_value(text):
+    """전문가 VRAM 캐시 입력칸 글자를 설정값(int 또는 'auto' 문자열)으로 바꾼다(0.8.0 신설 항목)."""
+    return _optional_int_value(text)  # 'auto' 등은 그대로 보낸다(엔진이 N|auto를 받는다)
 
 
 def _peer_reserve_value(text):
@@ -1020,6 +1028,14 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                     if isinstance(eng, dict):
                         eng.pop("peer-reserve-mib", None)
                     continue
+            if f.path == SEED_PATH:
+                val = _optional_int_value(val)
+                if val == "":
+                    # 비우면 항목 자체를 지운다(랜덤 = 요청 기본값). 0은 0번 고정 시드다.
+                    first = cfg.get("models", [{}])[0] if isinstance(cfg.get("models"), list) else {}
+                    if isinstance(first, dict):
+                        first.pop("seed", None)
+                    continue
             # 원본 파일에 없던 경로는 중립 기본값일 때 넣지 않는다(기본값이 새로 생기지 않음).
             # 프리셋/추천으로 값을 바꾸면 중립값이 아니어서 정상 기록된다.
             if f.path not in self._orig_paths and val == neutral.get(f.kind):
@@ -1350,6 +1366,8 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                 return _expert_cache_value(text)
             if path == PEER_RESERVE_PATH:
                 return _peer_reserve_value(text)
+            if path == SEED_PATH:
+                return _optional_int_value(text)
             return text
         if isinstance(w, QComboBox):
             return w.currentText()

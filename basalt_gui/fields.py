@@ -31,6 +31,7 @@ PROFILE_PATH = ("engine", "expert-profile-save")  # 특수 처리: 프로필 드
 KV_POOL_PATH = ("models", 0, "kv-pool")  # 0.8.0 신설: 값 형식이 섞여 있어 뷰에서 변환한다
 EXPERT_CACHE_PATH = ("engine", "expert-cache")  # 0.8.0 신설: 비우면 auto, 숫자면 그 개수를 정확히 쓴다
 PEER_RESERVE_PATH = ("engine", "peer-reserve-mib")  # 0.9.0 신설: 숫자 또는 카드별 숫자 목록
+SEED_PATH = ("models", 0, "seed")  # 비우면 요청 기본(랜덤): 뷰가 빈 값을 항목 삭제로 처리한다
 
 
 FIELDS: list[Field] = [
@@ -123,9 +124,10 @@ FIELDS: list[Field] = [
           "presence-penalty와 별개입니다.", None, lo=0, hi=2, step=0.05),
     Field(("models", 0, "penalty-last-n"), "패널티 범위", "int",
           "패널티가 되돌아볼 최근 토큰 수입니다(0~4096, 기본 64).", None, lo=0, hi=4096),
-    Field(("models", 0, "seed"), "시드", "int",
-          "같은 시드·같은 요청이면 같은 답이 나오게 하는 난수 시드입니다.\n"
-          "0이면 고정 시드로 동작할 수 있으니 무작위로 두려면 비워 두세요.", None, lo=0, hi=2147483647),
+    Field(SEED_PATH, "시드", "line",
+          "난수 시드. 같은 시드·같은 요청이면 같은 답이 나옵니다.\n"
+          "비우면 요청 기본값(랜덤)을 씁니다. 0은 '0번 시드'라는 고정 값이며 랜덤이 아닙니다.\n"
+          "저장할 때 비어 있으면 설정 파일에서 seed 항목을 지웁니다.", None),
     # ---- 모델: 추론(생각) ----
     Field(("models", 0, "reasoning-budget-tokens"), "추론 예산", "int",
           "답변 전 생각(추론) 토큰 상한. 0 = 고정 제한 없음.\n"

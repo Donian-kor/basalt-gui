@@ -57,6 +57,17 @@ class Fields09Test(unittest.TestCase):
         self.assertEqual(_peer_reserve_value(""), "")
         self.assertEqual(_peer_reserve_value("abc"), "abc")
 
+    def test_seed_is_clearable_line(self):
+        # 0이 아니라 빈 값이 랜덤이므로 스핀박스가 아닌 비울 수 있는 입력이어야 한다.
+        f = next(f for f in fields.FIELDS if f.path == ("models", 0, "seed"))
+        self.assertEqual(f.kind, "line")
+
+    def test_optional_int_value(self):
+        from basalt_gui.view import _optional_int_value
+        self.assertEqual(_optional_int_value("42"), 42)
+        self.assertEqual(_optional_int_value(""), "")
+        self.assertEqual(_optional_int_value("abc"), "abc")
+
 
 class AdvancedFieldsTest(unittest.TestCase):
     def test_advanced_fields_exist(self):
