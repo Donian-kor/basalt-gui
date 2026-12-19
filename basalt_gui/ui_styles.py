@@ -284,10 +284,6 @@ QSpinBox[compact="true"], QDoubleSpinBox[compact="true"] {{
     border-radius: 5px;
 }}
 QComboBox[compact="true"]::drop-down {{ width: 18px; }}
-QSpinBox[compact="true"]::up-button, QSpinBox[compact="true"]::down-button,
-QDoubleSpinBox[compact="true"]::up-button, QDoubleSpinBox[compact="true"]::down-button {{
-    width: 13px; height: 9px;
-}}
 QTableWidget, QPlainTextEdit {{
     border: 1px solid #E8EEF5;
     border-radius: 6px;

@@ -504,7 +504,9 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                 w = self._make_input(f)
                 # 긴 경로 등 내용이 sizeHint를 키워 폼 폭을 밀지 않게 한다(열 stretch가 폭을 결정).
                 w.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-                w.setProperty("compact", "true")  # 낮은 입력칸(세로 공간 절약)
+                # 스핀박스는 위/아래 화살표가 눌릴 최소 높이가 필요해 기본 크기를 유지한다.
+                if not isinstance(w, (QSpinBox, QDoubleSpinBox)):
+                    w.setProperty("compact", "true")  # 낮은 입력칸(세로 공간 절약)
                 w.setToolTip(_field_tooltip(f))
                 self._watch_field_changes(w)
                 if wide:
