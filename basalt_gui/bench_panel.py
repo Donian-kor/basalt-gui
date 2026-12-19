@@ -60,6 +60,9 @@ class BenchPanelMixin:
             "models 폴더에서 찾은 .basalt 팩이 채워집니다.\n"
             "목록에 없으면 '찾아보기'로 파일을 직접 고르세요.")
         self.bench_model_combo.setAccessibleName("측정할 모델 팩")
+        # 목록 팝업을 열 때마다 models 폴더를 다시 읽어 실제 파일 목록을 보여준다.
+        self.bench_model_combo.view().installEventFilter(self)
+        self._bench_models_refreshing = False
         row.addWidget(self.bench_model_combo, 1)
         browse_btn = QPushButton()
         browse_btn.setProperty("flat", "true")
@@ -68,6 +71,13 @@ class BenchPanelMixin:
                          "모델 팩 찾아보기", icon_only=True)
         browse_btn.clicked.connect(self._on_bench_browse_model)
         row.addWidget(browse_btn)
+        refresh_btn = QPushButton()
+        refresh_btn.setProperty("flat", "true")
+        refresh_btn.setToolTip("models 폴더를 다시 읽어 목록을 새로 고칩니다.")
+        _set_button_icon(refresh_btn, QStyle.StandardPixmap.SP_BrowserReload,
+                         "모델 목록 새로고침", icon_only=True)
+        refresh_btn.clicked.connect(self._refresh_bench_models)
+        row.addWidget(refresh_btn)
         form.addLayout(row)
 
         comm = QHBoxLayout()
