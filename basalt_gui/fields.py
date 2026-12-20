@@ -135,7 +135,8 @@ FIELDS: list[Field] = [
           "요청이 개별 예산을 지정하면 그쪽이 우선합니다.",
           0, lo=0, hi=1048576, step=256),
     Field(("models", 0, "reasoning-effort"), "추론 강도", "line",
-          "요청이 추론 강도를 지정하지 않았을 때의 기본값입니다(모델별 값: low/medium/high 등).\n"
+          "요청이 추론 강도를 지정하지 않았을 때의 기본값입니다(모델별 값: low/medium/high/xhigh 등).\n"
+          "0.10.0부터 Qwen4는 /v1/models에서 xhigh가 최상위로 표시됩니다(max 요청도 계속 허용).\n"
           "비우면 모델 기본값을 씁니다.", None),
     Field(("models", 0, "answer-room"), "답변 공간", "line",
           "생각을 닫고 답변을 쓸 몫으로 남기는 출력 토큰입니다. auto = 자동, 숫자 = 고정(0 = 없음).\n"
