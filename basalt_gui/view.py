@@ -66,7 +66,7 @@ from .fields import (
 POLL_INTERVAL_MS = 2000              # 시작 후 헬스 폴링 간격
 POLL_MAX_TICKS = 45                  # 2초 × 45 = 90초
 # MACHINE_OPTIMAL 벤치마크를 측정한 기준 PC 사양(추천 문구에 표시한다).
-REFERENCE_SPEC_TEXT = "Ryzen 5 9600X · RTX 5060 8GB · RAM 32GB"
+REFERENCE_SPEC_TEXT = "Ryzen 5 9600 · RTX 5060 8GB · RAM 32GB"
 
 
 def _kv_pool_value(text):

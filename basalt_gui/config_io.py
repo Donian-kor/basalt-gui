@@ -58,7 +58,7 @@ DEFAULT_CONFIG = BASALT_ROOT / "basalt_config.json"
 
 BACKUP_KEEP_LIMIT = 1   # 자동 백업은 최근 1개만 남긴다(파일명에 날짜·시각 포함).
 
-# 이 기계(Ryzen 5 9600X / RTX 5060 8GB / 32GB)에서 이번 세션에 검증된 최적값.
+# 이 기계(Ryzen 5 9600 / RTX 5060 8GB / 32GB)에서 이번 세션에 검증된 최적값.
 # 값은 측정 로그 기반이며, 각 항목의 도움말(라벨 툴팁)에 근거가 적혀 있다.
 MACHINE_OPTIMAL = {
     ("models", 0, "gpu"): "0",
@@ -133,10 +133,10 @@ def _parse_gpu_query(text: str) -> tuple[str, int | None]:
 
 
 def _is_reference_hardware(cpu_name, ram_gib, gpu_name, vram_mib) -> bool:
-    """MACHINE_OPTIMAL을 측정했던 기준 PC(Ryzen 5 9600X / RTX 5060 8GB / 32GB)인지."""
+    """MACHINE_OPTIMAL을 측정했던 기준 PC(Ryzen 5 9600 / RTX 5060 8GB / 32GB)인지."""
     cpu = str(cpu_name or "").upper()
     gpu = str(gpu_name or "").upper()
-    # 레지스트리의 CPU명은 '9600X'의 X가 빠진 '9600'으로 읽히는 경우가 있다.
+    # 기준 PC의 CPU는 Ryzen 5 9600이지만, 같은 계열의 '9600X' 표기도 허용한다.
     # 'RYZEN'도 함께 확인해 숫자만 비슷한 다른 CPU(i5-9600K 등)가 끼어들지 않게 한다.
     return ("RYZEN" in cpu and "9600" in cpu
             and "RTX 5060" in gpu and "RTX 5060 TI" not in gpu
