@@ -6,6 +6,7 @@
 """
 import io
 import json
+import os
 import socket
 import sys
 import threading
@@ -16,8 +17,11 @@ from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+# 헤드리스 환경에서도 위젯 앱(QApplication)을 만들 수 있게 오프스크린으로 고정한다.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 try:
-    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication
     from basalt_gui import config_io
     from basalt_gui import controller
 except ImportError:  # PySide6 없는 환경에서는 이 파일 전체를 건너뜀
@@ -29,7 +33,7 @@ except ImportError:  # PySide6 없는 환경에서는 이 파일 전체를 건�
             self.skipTest("PySide6 없음")
 
     # 아래 테스트 클래스들이 controller를 참조하므로 빈 이름으로 대체한다.
-    QCoreApplication = None
+    QApplication = None
 
 
 class _TimeoutSock:
@@ -206,8 +210,11 @@ class StartCommandTest(unittest.TestCase):
 class HealthGuardTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if QCoreApplication.instance() is None:
-            cls._app = QCoreApplication(sys.argv)
+        # test_sparkline의 위젯 테스트가 같은 프로세스에서 QApplication을 필요로 한다.
+        # QCoreApplication을 먼저 만들면 QApplication을 새로 만들 수 없어 전부 skip되므로
+        # 여기서도 QApplication(오프스크린)으로 통일한다.
+        if QApplication.instance() is None:
+            cls._app = QApplication([])
 
     def test_check_skips_while_previous_in_flight(self):
         ctrl = controller.Controller("dummy.json")
@@ -225,6 +232,181 @@ class HealthGuardTest(unittest.TestCase):
         ctrl._handle_failed("health", "boom")
         ctrl.check("127.0.0.1", 8080)
         self.assertEqual(submits, ["health", "health", "health"])
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class StopPayloadTest(unittest.TestCase):
+    """_stop_payload: 5상태 + bat→serve 점진 종료 + force 분기."""
+
+    HOST, PORT = "127.0.0.1", 8080
+
+    def setUp(self):
+        def patch(obj, name, **kwargs):
+            p = mock.patch.object(obj, name, **kwargs)
+            self.addCleanup(p.stop)
+            return p.start()
+
+        # 실제 프로세스·포트·대기를 건드리지 않는다.
+        self.health = patch(controller.config_io, "health", return_value="ok")
+        self.port_open = patch(controller, "_port_open", return_value=False)
+        self.procs = patch(controller, "_find_server_procs",
+                           return_value={"bat": [], "serve": []})
+        self.taskkill = patch(controller, "_taskkill", return_value=(True, "ok"))
+        self.sleep = patch(controller.time, "sleep")
+
+    def test_already_when_port_closed(self):
+        self.health.return_value = "down"
+        res = controller._stop_payload(self.HOST, self.PORT)
+        self.assertEqual(res["status"], "already")
+        self.taskkill.assert_not_called()
+
+    def test_cancelled_before_start(self):
+        ev = threading.Event()
+        ev.set()
+        res = controller._stop_payload(self.HOST, self.PORT, cancel_event=ev)
+        self.assertEqual(res["status"], "cancelled")
+        self.taskkill.assert_not_called()
+
+    def test_bat_normal_exit_stops(self):
+        self.procs.return_value = {"bat": [11], "serve": []}
+        res = controller._stop_payload(self.HOST, self.PORT)
+        self.assertEqual(res["status"], "stopped")
+        self.taskkill.assert_called_once_with(11, force=False)
+
+    def test_serve_normal_exit_failure_needs_force(self):
+        self.procs.return_value = {"bat": [], "serve": [22]}
+        self.port_open.return_value = True  # 정상 종료 시도 후에도 포트 점유
+        res = controller._stop_payload(self.HOST, self.PORT)
+        self.assertEqual(res["status"], "needs_force")
+        self.assertEqual(res["pids"], {"bat": [], "serve": [22]})
+        self.assertTrue(res["notes"])
+
+    def test_force_success(self):
+        res = controller._stop_payload(self.HOST, self.PORT, force=True,
+                                       pids={"serve": [33]})
+        self.assertEqual(res["status"], "stopped")
+        self.assertTrue(res["forced"])
+        self.taskkill.assert_called_once_with(33, force=True, tree=True)
+
+    def test_force_busy_when_port_still_open(self):
+        self.port_open.return_value = True
+        res = controller._stop_payload(self.HOST, self.PORT, force=True,
+                                       pids={"serve": [33]})
+        self.assertEqual(res["status"], "busy")
+
+    def test_force_skips_non_numeric_pids(self):
+        controller._stop_payload(self.HOST, self.PORT, force=True,
+                                 pids={"serve": ["abc", 34]})
+        self.taskkill.assert_called_once_with(34, force=True, tree=True)
+
+    def test_cancel_during_force(self):
+        ev = threading.Event()
+        self.sleep.side_effect = lambda *_: ev.set()  # 대기 중 취소가 들어온 것처럼
+        res = controller._stop_payload(self.HOST, self.PORT, force=True,
+                                       pids={"serve": [35]}, cancel_event=ev)
+        self.assertEqual(res["status"], "cancelled")
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class RestartChainTest(unittest.TestCase):
+    """재시작 체인: 끄기 성공→시작 제출, 취소→미제출, shutdown 후 차단."""
+
+    def setUp(self):
+        self.ctrl = controller.Controller(str(config_io.DEFAULT_CONFIG))
+        self.submits = []
+        self.ctrl._submit = lambda kind, fn, sig, *args: self.submits.append(kind)
+        self.busy = []
+        self.ctrl.busy_changed.connect(self.busy.append)
+        self.stopped = []
+        self.ctrl.server_stopped.connect(self.stopped.append)
+
+    def test_restart_requires_default_config(self):
+        ctrl = controller.Controller("dummy.json")
+        ctrl._submit = lambda *a, **k: self.fail("제출되면 안 된다")
+        self.assertFalse(ctrl.restart_server())
+
+    def test_restart_submits_stop_then_start_on_success(self):
+        self.assertTrue(self.ctrl.restart_server())
+        self.assertEqual(self.submits, ["stop"])
+        self.assertTrue(self.ctrl._restart_pending)
+        self.ctrl._handle_done("stop", {"status": "stopped"},
+                               self.ctrl.server_stopped)
+        self.assertEqual(self.submits, ["stop", "start"])
+        self.assertFalse(self.ctrl._restart_pending)
+        # 시작 워커가 끝나면 busy가 풀린다.
+        self.ctrl._handle_done("start", {"status": "launched"},
+                               self.ctrl.server_started)
+        self.assertFalse(self.ctrl._server_busy)
+        self.assertEqual(self.busy[-1], False)
+
+    def test_restart_cancelled_does_not_start(self):
+        self.ctrl.restart_server()
+        self.ctrl._handle_done("stop", {"status": "cancelled"},
+                               self.ctrl.server_stopped)
+        self.assertEqual(self.submits, ["stop"])
+        self.assertFalse(self.ctrl._server_busy)
+        self.assertEqual(self.stopped[-1]["status"], "cancelled")
+
+    def test_shutdown_blocks_restart_chain(self):
+        self.ctrl.restart_server()
+        self.ctrl.shutdown()
+        self.ctrl._handle_done("stop", {"status": "stopped"},
+                               self.ctrl.server_stopped)
+        self.assertEqual(self.submits, ["stop"])
+
+    def test_cancel_server_op_releases_busy(self):
+        self.ctrl._server_acquire()
+        self.ctrl._restart_pending = True
+        self.ctrl.cancel_server_op()
+        self.assertFalse(self.ctrl._server_busy)
+        self.assertFalse(self.ctrl._restart_pending)
+        self.assertEqual(self.stopped[-1]["status"], "cancelled")
+        self.assertEqual(self.busy[-1], False)
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class SseChunkedTest(unittest.TestCase):
+    """_process_sse_frames의 chunked 분기·trailer·비정상 크기 + LF-only 헤더."""
+
+    @staticmethod
+    def _drain(sock, chunked, raw=None):
+        stop = threading.Event()
+        return list(controller._process_sse_frames(
+            sock, stop, chunked, raw if raw is not None else bytearray()))
+
+    @staticmethod
+    def _chunk(body: bytes, trailer: bytes = b"") -> bytes:
+        return f"{len(body):x}\r\n".encode() + body + b"\r\n0\r\n" + trailer + b"\r\n"
+
+    def test_chunked_split_across_recv(self):
+        body = b'event: state\ndata: {"a": 1}\n\n'
+        payload = self._chunk(body)
+        # recv 경계를 잘게 쪼개 크기 줄/데이터/CRLF 스킵이 이어지는지 확인한다.
+        pieces = [payload[i:i + 7] for i in range(0, len(payload), 7)] + [b""]
+        self.assertEqual(self._drain(_ChunkSock(pieces), chunked=True),
+                         [("state", {"a": 1})])
+
+    def test_chunked_trailer_consumed(self):
+        body = b'data: {"b": 2}\n\n'
+        payload = self._chunk(body, trailer=b"X-Note: done\r\n")
+        self.assertEqual(self._drain(_ChunkSock([payload, b""]), chunked=True),
+                         [("message", {"b": 2})])
+
+    def test_chunked_invalid_size_line_finishes(self):
+        self.assertEqual(self._drain(_ChunkSock([b"zz\r\n", b""]), chunked=True), [])
+
+    def test_raw_leftover_from_header_is_parsed(self):
+        # 헤더와 같은 recv에 도착해 raw에 남아 있던 첫 프레임도 처리한다.
+        raw = bytearray(b'data: {"c": 3}\n\n')
+        self.assertEqual(self._drain(_ChunkSock([b""]), chunked=False, raw=raw),
+                         [("message", {"c": 3})])
+
+    def test_lf_only_header_separator(self):
+        sock = _ChunkSock([b"HTTP/1.0 200 OK\nContent-Type: text/event-stream\n\nbody"])
+        head, rest = controller._receive_http_header(
+            sock, threading.Event(), timeout=1)
+        self.assertIn(b"HTTP/1.0 200 OK", head)
+        self.assertEqual(bytes(rest), b"body")
 
 
 if __name__ == "__main__":
