@@ -232,3 +232,9 @@ class PricingMixin:
         if hasattr(self, "_p_msg"):
             self._p_msg.setText("누계가 초기화되었습니다")
         self._price_preview()
+
+    def _show_pricing_error(self, msg: str):
+        """비-HTTP 실패(연결 거부 등)를 가격 대화상자 안에 표시한다(무반응 방지)."""
+        label = getattr(self, "_p_msg", None)
+        if label is not None:
+            label.setText(f"요청 실패: {msg}")

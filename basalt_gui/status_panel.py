@@ -542,10 +542,7 @@ class StatusPanelMixin:
             return
         self._splitter_fitted = True
         # 카드 한 장(슬롯·호스트·GPU)이 읽히는 높이를 기준으로 잡는다.
-        want = getattr(self, "_dash", None)
         need = 300
-        if want is not None:
-            need = max(240, want["box"].sizeHint().height() + 8)
         if sizes[0] >= min(need, int(total * 0.75)):
             return
         if total < 260:                     # 아주 낮은 창: 대시보드 우선

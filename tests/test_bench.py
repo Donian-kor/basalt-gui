@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -261,6 +262,20 @@ def test_load_history_empty_when_missing(tmp_appdata):
     assert bench.load_history() == []
 
 
+def test_load_history_normalizes_corrupt_entries(tmp_appdata):
+    # 손상 항목(rows 문자열, quality 리스트)이 있어도 포맷터가 깨지지 않게 보정한다.
+    bench.history_path().write_text(json.dumps([
+        {"ts": "t1", "rows": "broken", "quality": [1]},
+        {"ts": "t2", "rows": ["x", {"tps": 1}], "quality": {"kld": 1}},
+        "not a dict",
+    ]), encoding="utf-8")
+    history = bench.load_history()
+    assert [h["ts"] for h in history] == ["t1", "t2"]
+    assert history[0]["rows"] == [] and history[0]["quality"] == {}
+    assert history[1]["rows"] == [{"tps": 1}]
+    assert history[1]["quality"] == {"kld": 1}
+
+
 def test_delete_history_entry_removes_log_file(tmp_path, monkeypatch):
     monkeypatch.setenv("APPDATA", str(tmp_path))
     log = bench.logs_dir() / "bench-x.log"
@@ -295,6 +310,17 @@ def test_save_log_rotates(tmp_appdata):
     assert len(logs) == bench.LOG_LIMIT
     # 오래된 파일은 지워지고, 방금 쓴 파일은 남아 있다.
     assert os.path.exists(last)
+
+
+def test_save_log_truncates_to_exact_limit(tmp_appdata):
+    # 생략 마커를 포함해도 총 줄 수가 LOG_MAX_LINES를 넘지 않아야 한다(N10).
+    total = bench.LOG_MAX_LINES + 500
+    path = bench.save_log("\n".join(f"line{i}" for i in range(total)))
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    assert len(lines) == bench.LOG_MAX_LINES
+    assert lines[0] == "line0"                    # 앞부분 보존
+    assert lines[-1] == f"line{total - 1}"        # 결과 표가 있는 끝부분 보존
+    assert any("생략" in ln for ln in lines)
 
 
 def test_format_entry_label():

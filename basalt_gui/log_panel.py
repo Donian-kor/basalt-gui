@@ -123,12 +123,18 @@ class LogPanelMixin:
         cursor.insertText(rest + "\n", rest_fmt)
 
     def _append_log_line(self, line: str):
-        """로그 한 줄을 타임스탬프·등급 배지·본문 색으로 나눠 붙인다."""
+        """로그 한 줄을 타임스탬프·등급 배지·본문 색으로 나눠 붙인다.
+
+        사용자가 위로 스크롤해 과거 로그를 읽는 중이면 보던 위치를 유지하고,
+        맨 아래에 있을 때만 새 줄을 따라 내려간다.
+        """
+        bar = self.log_text.verticalScrollBar()
+        at_bottom = bar.value() >= bar.maximum() - 4
         cursor = self.log_text.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
         self._insert_formatted_log_line(cursor, line)
-        bar = self.log_text.verticalScrollBar()
-        bar.setValue(bar.maximum())
+        if at_bottom:
+            bar.setValue(bar.maximum())
 
     def _ensure_log_file(self) -> bool:
         if getattr(self, "_log_file_started", False):

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -327,6 +328,29 @@ def history_path() -> Path:
     return app_dir() / "bench-history.json"
 
 
+def _write_history(history: list[dict]) -> None:
+    """이력 파일을 원자적으로 쓴다(같은 폴더 임시 파일 → os.replace).
+
+    중간에 실패해도 기존 이력이 반쯤 잘린 채 남지 않는다(config_io 저장과 같은 관례).
+    """
+    p = history_path()
+    fd, tmp_name = tempfile.mkstemp(dir=str(p.parent),
+                                    prefix=".bench-history.", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(history, ensure_ascii=False, indent=1))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def logs_dir() -> Path:
     d = app_dir() / "logs"
     d.mkdir(parents=True, exist_ok=True)
@@ -342,7 +366,20 @@ def load_history() -> list[dict]:
         return []
     if not isinstance(data, list):
         return []
-    return [x for x in data if isinstance(x, dict)]
+    out = []
+    for x in data:
+        if not isinstance(x, dict):
+            continue
+        # 손상 파일에서도 포맷터가 AttributeError를 내지 않게 내부 구조를 보정한다.
+        rows = x.get("rows")
+        if not isinstance(rows, list):
+            x = {**x, "rows": []}
+        else:
+            x = {**x, "rows": [r for r in rows if isinstance(r, dict)]}
+        if not isinstance(x.get("quality"), dict):
+            x = {**x, "quality": {}}
+        out.append(x)
+    return out
 
 
 def history_with_logs(history: list[dict]) -> list[dict]:
@@ -362,8 +399,7 @@ def append_history(entry: dict, limit: int = HISTORY_LIMIT) -> list[dict]:
     """이력 앞에 새 기록을 넣고 상한만 남겨 저장한다(최신이 0번)."""
     history = [entry] + load_history()
     history = history[:max(1, int(limit))]
-    history_path().write_text(json.dumps(history, ensure_ascii=False, indent=1),
-                              encoding="utf-8")
+    _write_history(history)
     return history
 
 
@@ -382,8 +418,7 @@ def delete_history_entry(entry: dict) -> bool:
     kept = [e for e in history if key(e) != target]
     if len(kept) == len(history):
         return False
-    history_path().write_text(json.dumps(kept, ensure_ascii=False, indent=1),
-                              encoding="utf-8")
+    _write_history(kept)
     log_path = target[2]
     if log_path:
         try:
@@ -399,8 +434,10 @@ def save_log(text: str, when: datetime | None = None) -> str:
     lines = str(text or "").splitlines()
     if len(lines) > LOG_MAX_LINES:
         # 앞·뒤를 반씩 남긴다. 결과 표는 출력 끝에 있으므로 뒤쪽을 반드시 보존한다.
-        head_n = LOG_MAX_LINES // 2
-        tail_n = LOG_MAX_LINES - head_n
+        # 생략 마커 한 줄을 포함해도 총 줄 수가 LOG_MAX_LINES를 넘지 않게 나눈다.
+        keep = LOG_MAX_LINES - 1
+        head_n = keep // 2
+        tail_n = keep - head_n
         dropped = len(lines) - LOG_MAX_LINES
         lines = (lines[:head_n]
                  + [f"... (중간 {dropped}줄은 생략) ..."]
@@ -485,5 +522,8 @@ def now_iso() -> str:
 
 
 def stamp() -> float:
-    """테스트에서 시간을 고정할 수 있게 분리한 현재 시각(초)."""
-    return time.time()
+    """테스트에서 시간을 고정할 수 있게 분리한 현재 시각(초).
+
+    경과시간 계산에만 쓰이므로 시스템 시각 변경에 흔들리지 않는 단조 시계를 쓴다.
+    """
+    return time.monotonic()

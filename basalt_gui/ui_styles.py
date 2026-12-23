@@ -21,6 +21,7 @@ QScrollArea#statusScroll, QScrollArea#statusScroll > QWidget > QWidget {{
 }}
 QLabel, QCheckBox {{ background: transparent; }}
 QLabel[hint="true"] {{ color: #64748B; }}
+QLabel[error="true"] {{ color: #B91C1C; font-weight: 600; }}
 QLabel[title="true"] {{ font-size: 18pt; font-weight: 700; color: #0F172A; }}
 QLabel[strong="true"] {{ font-weight: 600; color: #0F172A; }}
 QFrame#headerCard, QFrame#bannerCard {{

@@ -157,10 +157,10 @@ class SaveRestoreTest(TempDirCase):
             created.append(b)
         new_backup = config_io.save(p, _healthy_cfg())
         remaining = config_io.backups(p)
-        # 최근 1개(방금 만든 백업)만 남고 나머지는 지워진다
-        self.assertEqual(remaining, [Path(new_backup)])
+        # 최근 BACKUP_KEEP_LIMIT개까지만 남고 가장 오래된 백업은 지워진다(최신이 0번).
+        self.assertEqual(len(remaining), config_io.BACKUP_KEEP_LIMIT)
+        self.assertEqual(remaining[0], Path(new_backup))
         self.assertNotIn(created[0], remaining)
-        self.assertNotIn(created[-1], remaining)
         # 파일명에 날짜(YYYYMMDD)가 들어 있다
         self.assertTrue(Path(new_backup).name.split(".bak-")[1][:8].isdigit())
 
@@ -353,6 +353,56 @@ class ValidateTest(TempDirCase):
         self.assertTrue(any("1 이상" in w for w in config_io.validate(cfg)))
         cfg["server"]["max-queue"] = -1
         self.assertTrue(any("max-queue는 0 이상" in w for w in config_io.validate(cfg)))
+
+    def test_four_bit_kv_warns_about_kv_resident(self):
+        # 4-bit KV는 kv-resident와 병행할 수 없다는 경고가 나와야 한다.
+        cfg = _healthy_cfg()
+        cfg["models"][0]["kv"] = "nvfp4"
+        warnings = config_io.validate(cfg)
+        self.assertTrue(any("KV 상주 셀" in w for w in warnings), warnings)
+
+    def test_gpu_cards_without_mode_and_split_warn(self):
+        cfg = _healthy_cfg()
+        cfg["models"][0]["gpu"] = "0,1"
+        self.assertTrue(any("gpu-mode가 없습니다" in w for w in config_io.validate(cfg)))
+        cfg["models"][0]["gpu-mode"] = "split"
+        self.assertTrue(any("gpu-mode=split" in w for w in config_io.validate(cfg)))
+
+    def test_vision_nonstandard_value_warns(self):
+        cfg = _healthy_cfg()
+        cfg["models"][0]["vision"] = "cpu"
+        self.assertTrue(any("vision=cpu" in w for w in config_io.validate(cfg)))
+        cfg["models"][0]["vision"] = "dynamic"
+        self.assertFalse(any("vision=" in w for w in config_io.validate(cfg)))
+
+    def test_idle_sleep_is_linux_only(self):
+        cfg = _healthy_cfg()
+        cfg["models"][0]["idle-sleep"] = 30
+        with mock.patch.object(config_io.platform, "system", return_value="Windows"):
+            self.assertTrue(any("idle-sleep은 Linux 전용" in w
+                                for w in config_io.validate(cfg)))
+        with mock.patch.object(config_io.platform, "system", return_value="Linux"):
+            self.assertFalse(any("idle-sleep" in w for w in config_io.validate(cfg)))
+
+    def test_engine_number_warnings(self):
+        cfg = _healthy_cfg()
+        cfg["engine"]["conversation-idle-seconds"] = -5
+        cfg["engine"]["peer-reserve-mib"] = [0, "x"]
+        warnings = config_io.validate(cfg)
+        self.assertTrue(any("conversation-idle-seconds는 0 이상" in w
+                            for w in warnings), warnings)
+        self.assertTrue(any("peer-reserve-mib 값이 잘못" in w for w in warnings), warnings)
+        cfg["engine"]["peer-reserve-mib"] = [0, 1024]
+        self.assertFalse(any("peer-reserve-mib" in w for w in config_io.validate(cfg)))
+
+    def test_web_port_range_and_queue_timeout_parse(self):
+        cfg = _healthy_cfg()
+        cfg["server"]["web-port"] = 70000
+        self.assertTrue(any("1~65535" in w for w in config_io.validate(cfg)))
+        cfg["server"].pop("web-port")
+        cfg["server"]["queue-timeout"] = "abc"
+        self.assertTrue(any("queue-timeout 값이 잘못" in w
+                            for w in config_io.validate(cfg)))
 
     def test_new_server_numbers_coerced_on_load(self):
         cfg = _healthy_cfg()

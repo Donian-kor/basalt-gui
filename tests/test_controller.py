@@ -409,5 +409,30 @@ class SseChunkedTest(unittest.TestCase):
         self.assertEqual(bytes(rest), b"body")
 
 
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class VersionLogHelpersTest(unittest.TestCase):
+    """_clean_basalt_version·_format_log_line 순수 함수."""
+
+    def test_clean_version_variants(self):
+        self.assertEqual(controller._clean_basalt_version("basalt 0.7.3"), "0.7.3")
+        self.assertEqual(controller._clean_basalt_version("v0.11.0"), "0.11.0")
+        self.assertEqual(controller._clean_basalt_version("V1.2.3\nbuild 5"), "1.2.3")
+        self.assertEqual(controller._clean_basalt_version(None), "")
+        self.assertEqual(controller._clean_basalt_version("  0.8.0  "), "0.8.0")
+
+    def test_format_log_line(self):
+        line = controller._format_log_line(
+            {"t": 0, "lvl": "warn", "src": "engine", "msg": "hot"})
+        self.assertRegex(line, r"^\d{2}:\d{2}:\d{2} \[warn\] engine: hot$")
+        # 소스가 없으면 시간·등급 뒤에 내용만 붙는다.
+        self.assertEqual(controller._format_log_line({"msg": "x"}),
+                         "--:--:-- [info] x")
+        # dict가 아니면 빈 줄(스트림 파서가 None/이상 값을 섞어 보내도 안전).
+        self.assertEqual(controller._format_log_line("not a dict"), "")
+        # bool은 시각이 아니다(True가 1초로 해석되지 않게).
+        self.assertTrue(controller._format_log_line({"t": True, "msg": "x"})
+                        .startswith("--:--:--"))
+
+
 if __name__ == "__main__":
     unittest.main()

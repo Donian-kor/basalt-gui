@@ -875,6 +875,10 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
             # 서버가 꺼져 있는 등 실패: 성공 시그널이 오지 않으므로 버튼 상태를 직접 복구한다.
             self._restore_action_buttons()
             return
+        if kind in ("pricing", "totals_reset"):
+            # 비-HTTP 실패(연결 거부 등): 대화상자가 열려 있으면 안에 사유를 보여준다.
+            self._show_pricing_error(msg)
+            return
         if kind in ("start", "stop"):
             # 서버 시작/끄기 실패: 진행 표시를 풀고 모달로 알린다.
             self._server_op = None

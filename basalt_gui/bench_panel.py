@@ -441,6 +441,8 @@ class BenchPanelMixin:
             else:
                 parts.append(f"종료 코드 {code} — 엔진 출력을 확인하세요")
         self.bench_summary_label.setText(" · ".join(parts) or "측정 완료")
+        self._set_bench_summary_error(False)
+        self.bench_summary_label.setToolTip("")
         self.bench_status_label.setText(
             "측정 완료" if code == 0 else f"측정 완료(종료 코드 {code})")
         # 이력에 넣고 콤보를 최신으로 맞춘다.
@@ -457,10 +459,15 @@ class BenchPanelMixin:
         self.bench_cancel_btn.setEnabled(False)
         self.bench_status_label.setText("실패/거부")
         self.bench_summary_label.setText(str(message))
-        self.bench_summary_label.setProperty("error", "true")
-        self.bench_summary_label.style().unpolish(self.bench_summary_label)
-        self.bench_summary_label.style().polish(self.bench_summary_label)
+        self._set_bench_summary_error(True)
         self.bench_summary_label.setToolTip(str(message))
+
+    def _set_bench_summary_error(self, error: bool):
+        """요약 라벨의 오류 스타일을 켜고 끈다(성공 시 실패 색이 남지 않게)."""
+        label = self.bench_summary_label
+        label.setProperty("error", "true" if error else "false")
+        label.style().unpolish(label)
+        label.style().polish(label)
 
     def _bench_fill_table(self, entry: dict):
         self.bench_table.setRowCount(0)

@@ -426,7 +426,6 @@ class SettingsFormMixin:
         btn_row.addWidget(quit_btn)
         outer.addLayout(btn_row)
 
-        self.setCentralWidget(central)
         sb = self.statusBar()
         sb.showMessage("준비")
         self._update_button_states()
