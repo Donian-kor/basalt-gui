@@ -482,6 +482,18 @@ class StatusPanelMixin:
                 "대화 캐시를 비웠습니다" if code == 200
                 else f"캐시 비우기 응답: {payload.get('body') or payload}", 8000)
 
+    def _restore_action_buttons(self):
+        """언로드/캐시 비우기 버튼 복구 — 요청이 실패로 끝나도 다시 누를 수 있게 한다.
+
+        성공 시그널(_on_unloaded/_on_cache_cleared)은 오지 않으므로 뷰의 오류 처리가 호출한다.
+        """
+        self.unload_btn.setEnabled(True)
+        self.unload_btn.setText("언로드")
+        btn = getattr(self, "cache_btn", None)
+        if btn is not None:
+            btn.setEnabled(True)
+            btn.setText("캐시 비우기")
+
     def _on_stream_status(self, status: str):
         text = str(status or "")
         # 서버가 키를 요구할 때만 API 키 칸을 보여준다.

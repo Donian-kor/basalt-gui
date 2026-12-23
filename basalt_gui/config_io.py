@@ -239,6 +239,7 @@ _NUMERIC_FIELDS = {
     ("models", 0, "max-context"): "int",
     ("models", 0, "max-running"): "int",
     ("models", 0, "spec"): "int",
+    ("models", 0, "suffix-draft"): "int",  # fields.py의 프롬프트 룩업 필드와 정합
     ("models", 0, "temperature"): "float",
     ("models", 0, "presence-penalty"): "float",
     ("models", 0, "repetition-penalty"): "float",
@@ -255,7 +256,6 @@ _NUMERIC_FIELDS = {
     ("models", 0, "idle-sleep"): "int",
     ("models", 0, "kv-resident"): "int",       # 0.11.0 kv-disk의 조건 값(최소 20480)
     ("models", 0, "vision-cache-mib"): "int",  # 0.11.0 신설: 미디어 임베딩 캐시 MiB
-    ("engine", "vram-reserve-mib"): "int",
     ("engine", "vram-reserve-mib"): "int",
     ("engine", "ram-reserve-mib"): "int",
     ("engine", "resident-budget-gib"): "int",
@@ -530,8 +530,8 @@ def validate(cfg: dict) -> list[str]:
         out.append("kv=q4_0은 0.8.0에서 Qwen4·Flash-Next에서 제거됐습니다. "
                    "같은 값을 쓰는 nvfp4로 바꾸세요.")
     elif kv in FOUR_BIT_KV:
-        out.append("선택한 KV는 4-bit 계열입니다. --kv-resident 옵션과는 함께 쓸 수 없습니다"
-                   "(이 도구에는 kv-resident 설정이 없어 해당 없음).")
+        out.append("선택한 KV는 4-bit 계열입니다. 'KV 상주 셀'(kv-resident)과 함께 쓸 수 없습니다 — "
+                   "4bit 계열을 쓰려면 kv-resident를 0(또는 항목 없음)으로 두세요.")
     if "kv-pool" in m:
         kv_pool = m.get("kv-pool")
         if kv_pool is False or kv_pool == "off":

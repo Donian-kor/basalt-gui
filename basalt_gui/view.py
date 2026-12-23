@@ -1703,6 +1703,10 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
             # 벤치마크 실패/거부(서버 실행 중 등): 탭 안 요약 라벨에 인라인으로 보인다.
             self._on_bench_failed(msg)
             return
+        if kind in ("unload", "cache_clear"):
+            # 서버가 꺼져 있는 등 실패: 성공 시그널이 오지 않으므로 버튼 상태를 직접 복구한다.
+            self._restore_action_buttons()
+            return
         if kind in ("start", "stop"):
             # 서버 시작/끄기 실패: 진행 표시를 풀고 모달로 알린다.
             self._server_op = None

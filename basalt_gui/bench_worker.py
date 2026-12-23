@@ -71,6 +71,15 @@ class BenchWorker(QThread):
         if self._proc.stdout is None:
             self.failed.emit("벤치마크 프로세스의 출력을 읽을 수 없습니다.")
             return
+        if self._cancelled:
+            # 헬스 확인/Popen 사이에 취소를 받았으면 바로 죽인다(자연 종료까지 기다리지 않는다).
+            try:
+                self._proc.kill()
+                self._proc.wait()
+            except OSError as e:
+                self.line.emit(f"[안내] 취소 프로세스 정리 실패: {e}")
+            self.failed.emit("벤치마크를 취소했습니다.")
+            return
         try:
             for raw in self._proc.stdout:
                 line = raw.rstrip("\n")
@@ -91,15 +100,19 @@ class BenchWorker(QThread):
                 self.line.emit(f"[안내] 취소 로그 저장 실패: {e}")
             self.failed.emit("벤치마크를 취소했습니다.")
             return
-        # 1) 전체 출력 보관 + 파싱.
-        log_path = bench.save_log("\n".join(lines))
-        parsed = bench.parse_output("\n".join(lines))
-        entry = bench.make_entry(self._model, self._community, self._submitter,
-                                 parsed, int(code), log_path,
-                                 quality_ref=self._quality_ref,
-                                 quality_smoke=self._quality_smoke)
-        entry["elapsed"] = round(elapsed, 1)
-        entry["elapsed_text"] = bench.elapsed_text(elapsed)
-        # 2) 커뮤니티 모드에서는 JSON 행도 함께 건네준다(제출 파일 확인용).
-        entry["community_row"] = bench.parse_community_row("\n".join(lines))
+        # 1) 전체 출력 보관 + 파싱. 실패해도 버튼 고정을 막지 않게 예외를 failed 시그널로 알린다.
+        try:
+            log_path = bench.save_log("\n".join(lines))
+            parsed = bench.parse_output("\n".join(lines))
+            entry = bench.make_entry(self._model, self._community, self._submitter,
+                                     parsed, int(code), log_path,
+                                     quality_ref=self._quality_ref,
+                                     quality_smoke=self._quality_smoke)
+            entry["elapsed"] = round(elapsed, 1)
+            entry["elapsed_text"] = bench.elapsed_text(elapsed)
+            # 2) 커뮤니티 모드에서는 JSON 행도 함께 건네준다(제출 파일 확인용).
+            entry["community_row"] = bench.parse_community_row("\n".join(lines))
+        except Exception as e:  # noqa: BLE001 - 결과 처리 실패가 뷰의 버튼 복구를 막지 않게
+            self.failed.emit(f"벤치 결과 처리 실패: {e}")
+            return
         self.result.emit(entry)
