@@ -26,6 +26,7 @@ Signal 페이로드:
 from __future__ import annotations
 
 import copy
+import ctypes
 import json
 import os
 import re
@@ -189,6 +190,58 @@ def _port_open(host: str, port: int, timeout: float = 2.0) -> bool:
             return True
     except OSError:
         return False
+
+
+# -- 서버 콘솔 창 닫기(정상 종료) --------------------------------------------
+# taskkill을 /F 없이 실행하면 Windows가 대상 프로세스에 "창 닫기 메시지"를
+# 보내지만, 콘솔 프로그램(basalt.exe serve)은 받을 창이 없어 아무 효과가 없다.
+# (→ 정상 종료가 항상 실패해 매번 강제종료 확인창이 뜨던 원인)
+# GUI가 띄운 서버 콘솔은 제목이 "Basalt 서버"이므로 그 창을 직접 닫는다.
+# 창이 닫히면 Windows가 CTRL_CLOSE_EVENT로 서버에 종료 기회를 준다(약 5초).
+WM_CLOSE = 0x0010
+
+
+def _find_console_window(title: str) -> int:
+    """제목이 정확히 일치하는 최상위 창 핸들을 찾는다(없으면 0). Windows 전용."""
+    if os.name != "nt":
+        return 0
+    from ctypes import wintypes  # 콘솔 프로그램 아닌 환경 import 오류 방지용 지연 import
+    user32 = ctypes.windll.user32
+    found: list[int] = []
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def _on_window(hwnd, _lparam):
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length > 0:
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            if buf.value == title:
+                found.append(hwnd)
+        return True  # True를 반환해야 다음 창을 계속 본다
+
+    user32.EnumWindows(proto(_on_window), 0)
+    return found[0] if found else 0
+
+
+def _close_window(hwnd: int) -> bool:
+    """창에 WM_CLOSE를 보낸다(비동기). 전송에 성공하면 True."""
+    if not hwnd or os.name != "nt":
+        return False
+    try:
+        return bool(ctypes.windll.user32.PostMessageW(hwnd, WM_CLOSE, 0, 0))
+    except OSError:
+        return False
+
+
+def _close_server_console() -> bool:
+    """'Basalt 서버' 제목의 서버 콘솔 창을 찾아 닫는다(정상 종료 신호).
+
+    창을 찾아 닫기 요청을 보냈으면 True. 창이 없으면 False(배치 수동 실행 등).
+    """
+    hwnd = _find_console_window(_console_title())
+    if not hwnd:
+        return False
+    return _close_window(hwnd)
 
 
 def _clean_basalt_version(text) -> str:
@@ -721,6 +774,9 @@ def _stop_payload(host: str, port: int, force: bool = False, pids: dict | None =
                   cancel_event: threading.Event | None = None) -> dict:
     """서버를 점진적으로 끈다(Defender 친화적: 먼저 /F 없이, 확인 후 강제).
 
+    순서: 0) "Basalt 서버" 콘솔 창 닫기(CTRL_CLOSE_EVENT로 정상 종료 기회)
+    → 1) 배치/cmd 창 점진 종료 → 2) supervisor 점진 종료 → 3) 강제 종료 확인.
+
     반환 status:
     - already      포트가 닫혀 있어 이미 꺼져 있음(프로세스를 건드리지 않음)
     - stopped      끄기 성공
@@ -766,6 +822,18 @@ def _stop_payload(host: str, port: int, force: bool = False, pids: dict | None =
     if not procs["bat"] and not procs["serve"]:
         notes.append("명령줄에서 basalt 서버 프로세스를 찾지 못했습니다"
                      "(다른 방식으로 실행한 서버일 수 있습니다).")
+    # 0) GUI로 띄운 서버 콘솔 창("Basalt 서버")을 닫는다. 콘솔 프로그램은
+    #    taskkill(WM_CLOSE)로 종료 신호를 받을 창이 없어 아래 1~2단계가
+    #    효과가 없다. 창을 닫으면 Windows가 CTRL_CLOSE_EVENT로 종료 기회를
+    #    주고(약 5초), 그 안에 꺼지면 정상 종료로 본다.
+    if _close_server_console():
+        time.sleep(6.0)  # Windows 콘솔 닫기 유예(약 5초)보다 살짝 길게
+        if cancelled():
+            return {"status": "cancelled", "detail": "작업이 중단되었습니다."}
+        if not alive():
+            return {"status": "stopped", "detail": "서버를 껐습니다(콘솔 창 닫기).",
+                    "pids": procs}
+        notes.append("콘솔 창을 닫았지만 포트가 아직 살아 있습니다.")
     # 1) cmd/배치 창 정상 종료(WM_CLOSE → 배치 체인이 함께 정리됨) 후 3초 대기
     if procs["bat"]:
         for pid in procs["bat"]:

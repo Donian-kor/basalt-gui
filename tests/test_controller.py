@@ -341,6 +341,9 @@ class StopPayloadTest(unittest.TestCase):
                            return_value={"bat": [], "serve": []})
         self.taskkill = patch(controller, "_taskkill", return_value=(True, "ok"))
         self.sleep = patch(controller.time, "sleep")
+        # 기본값은 창 없음(기존 단계 흐름 유지). 창 닫기 케이스는 개별 테스트에서 설정.
+        self.close_console = patch(controller, "_close_server_console",
+                                   return_value=False)
 
     def test_already_when_port_closed(self):
         self.health.return_value = "down"
@@ -393,6 +396,57 @@ class StopPayloadTest(unittest.TestCase):
         res = controller._stop_payload(self.HOST, self.PORT, force=True,
                                        pids={"serve": [35]}, cancel_event=ev)
         self.assertEqual(res["status"], "cancelled")
+
+    def test_console_window_close_stops(self):
+        # 창 닫기(CTRL_CLOSE_EVENT)로 서버가 꺼지면 정상 종료로 본다.
+        self.close_console.return_value = True
+        res = controller._stop_payload(self.HOST, self.PORT)
+        self.assertEqual(res["status"], "stopped")
+        self.assertIn("콘솔", res["detail"])
+        self.taskkill.assert_not_called()
+
+    def test_console_window_close_cancelled(self):
+        # 창을 닫고 대기하는 동안 취소 신호가 오면 중단한다.
+        ev = threading.Event()
+        self.close_console.return_value = True
+        self.sleep.side_effect = lambda *_: ev.set()  # 대기 중 취소가 들어온 것처럼
+        res = controller._stop_payload(self.HOST, self.PORT, cancel_event=ev)
+        self.assertEqual(res["status"], "cancelled")
+
+    def test_console_window_close_timeout_falls_back(self):
+        # 창을 닫았는데 포트가 살아 있으면 기존 1~2단계로 넘어간다.
+        self.close_console.return_value = True
+        self.port_open.return_value = True
+        self.procs.return_value = {"bat": [], "serve": [44]}
+        res = controller._stop_payload(self.HOST, self.PORT)
+        self.assertEqual(res["status"], "needs_force")
+        self.taskkill.assert_called_once_with(44, force=False)
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class CloseConsoleWindowTest(unittest.TestCase):
+    """_close_server_console: 창 탐색 결과와 닫기 전송 분기."""
+
+    def test_no_window_returns_false(self):
+        with mock.patch.object(controller, "_find_console_window", return_value=0), \
+                mock.patch.object(controller, "_close_window") as cw:
+            self.assertFalse(controller._close_server_console())
+        cw.assert_not_called()
+
+    def test_window_close_sent_with_server_title(self):
+        with mock.patch.object(controller, "_find_console_window",
+                               return_value=1234) as find, \
+                mock.patch.object(controller, "_close_window",
+                                  return_value=True) as cw:
+            self.assertTrue(controller._close_server_console())
+        find.assert_called_once_with(controller._console_title())
+        cw.assert_called_once_with(1234)
+
+    def test_close_send_failure_returns_false(self):
+        with mock.patch.object(controller, "_find_console_window",
+                               return_value=1234), \
+                mock.patch.object(controller, "_close_window", return_value=False):
+            self.assertFalse(controller._close_server_console())
 
 
 @unittest.skipUnless(controller is not None, "PySide6 없음")
