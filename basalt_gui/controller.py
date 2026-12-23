@@ -106,13 +106,10 @@ def _restore_payload(path: str, backup: str) -> dict:
 # 서버는 항상 설치 폴더(BASALT_ROOT)에서 띄운다. GUI가 어떤 설정 파일을 열고 있든
 # 서버가 읽는 것은 기본 설정 파일이다.
 #
-# 콘솔 창 문제의 구조: 콘솔 앱은 콘솔 없는 부모에서 시작하면 Windows가 새 콘솔을
-# 자동 배정해 창이 뜬다(basalt.exe가 내부에서 띄우는 serve.server가 그 예). 해법은
-# 트리 전체가 공유할 콘솔을 미리 만들고 창을 안 보이게 하는 것:
-#   1순위(inherit): GUI가 AllocConsole로 자기 콘솔을 확보→즉시 SW_HIDE→서버를 평범하게
-#     띄우면 자식이 그 숨겨진 콘솔을 태어나자마자 상속한다(창 0초).
-#   폴백(new): GUI에 보이는 콘솔이 있으면(터미널 실행) 별도 콘솔을 CREATE_NEW_CONSOLE로
-#     만들고 타이틀로 찾아 숨긴다(수백 ms 번쩍임 가능).
+# 콘솔 창: 서버 콘솔(cmd 창)은 숨기지 않고 보이는 그대로 둔다(수동 배치 실행과 같은
+# 모양). CREATE_NEW_CONSOLE로 새 콘솔을 만들고 표준 입출력을 끊지 않아(리다이렉트
+# 없음) 서버 로그가 그 창에 그대로 표시된다. 창을 닫으면 서버도 끝난다(배치 실행과
+# 동일). GUI를 닫아도 서버는 산다(콘솔 프로세스는 부모 종료와 무관하게 살아남는다).
 # 배치는 수동 실행용으로 남아 있다(끄기 로직은 양쪽 모두 인식).
 _SERVE_BAT = config_io.BASALT_ROOT / "basalt-serve.bat"
 
@@ -245,43 +242,15 @@ def _basalt_version_payload(host: str, port: int) -> str:
 
 
 def _console_title() -> str:
-    """폴백 콘솔(cmd 껍데기)의 타이틀. GUI 프로세스마다 고유해야 FindWindow가 정확히 잡는다."""
-    return f"BasaltGuiServer-{os.getpid()}"
+    """서버 콘솔(cmd 창)의 타이틀. 보이는 창에서 무엇인지 바로 알 수 있게 쓴다."""
+    return "Basalt 서버"
 
 
-def _prepare_hidden_console() -> bool:
-    """서버 트리가 공유할 숨겨진 콘솔을 GUI 프로세스에 확보한다.
-
-    True면 이후 Popen은 CREATE_NEW_CONSOLE 없이 띄운다: 자식(basalt.exe →
-    serve.server → 엔진)이 GUI의 숨겨진 콘솔을 태어나자마자 상속하므로 창이 0초다.
-    False면 폴백: 별도 콘솔을 만들어 타이틀로 즉시 숨긴다(수백 ms 번쩍임 가능).
-
-    이미 숨겨진 콘솔이 있으면 재사용한다(두 번째 시작 클릭 등). 보이는 콘솔이
-    있으면(터미널에서 GUI 실행) 서버 출력이 그 터미널로 흐르지 않게 폴백을 쓴다.
-    """
-    try:
-        import ctypes
-        u32 = ctypes.windll.user32
-        k32 = ctypes.windll.kernel32
-        hwnd = k32.GetConsoleWindow()          # GetConsoleWindow는 kernel32 함수다
-        if hwnd and not u32.IsWindowVisible(hwnd):
-            return True                       # 이미 숨겨진 내 콘솔 재사용
-        if not hwnd and k32.AllocConsole():
-            hwnd = k32.GetConsoleWindow()
-            if hwnd:
-                u32.ShowWindow(hwnd, 0)       # SW_HIDE — 창이 태어나자마자 숨김
-            return True
-    except Exception:  # noqa: BLE001 - 확보 실패는 폴백으로 이어진다
-        pass
-    return False
-
-
-def _start_command(hidden_console: bool) -> tuple[str, str, int]:
+def _start_command() -> tuple[str, str, int]:
     """서버 시작 명령 구성. (전체 명령줄 문자열, 작업 폴더, creationflags)를 돌려준다.
 
-    hidden_console=True면 GUI의 숨겨진 콘솔을 상속시키는 평범한 시작이다.
-    False면 cmd 껍데기에 고유 타이틀을 입혀 CREATE_NEW_CONSOLE로 bin\\basalt.exe를
-    띄운다 — 호출자가 _hide_console_window로 타이틀을 찾아 즉시 숨긴다.
+    cmd 껍데기에 타이틀을 입혀 CREATE_NEW_CONSOLE로 bin\\basalt.exe를 띄운다.
+    콘솔 창은 숨기지 않고 보이는 그대로 둔다(수동 배치 실행과 같은 모양).
     GUI를 닫아도 서버는 산다(콘솔 프로세스는 부모 종료와 무관하게 살아남는다).
     작업 폴더는 배치의 `cd /d %~dp0`와 동일하게 BASALT_ROOT이다.
 
@@ -290,35 +259,10 @@ def _start_command(hidden_console: bool) -> tuple[str, str, int]:
     사이를 그대로 실행하므로 exe 경로에 공백이 있어도 안전하다.
     """
     exe = config_io.BASALT_ROOT / "bin" / "basalt.exe"
-    if hidden_console:
-        cmdline = f'"{exe}" serve --config basalt_config.json'
-        flags = subprocess.CREATE_NEW_PROCESS_GROUP
-    else:
-        cmdline = (f'cmd.exe /c "title {_console_title()}&& "{exe}" '
-                   f'serve --config basalt_config.json"')
-        flags = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
+    cmdline = (f'cmd.exe /c "title {_console_title()}&& "{exe}" '
+               f'serve --config basalt_config.json"')
+    flags = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
     return (cmdline, str(config_io.BASALT_ROOT), flags)
-
-
-def _hide_console_window(title: str, timeout: float = 8.0) -> None:
-    """타이틀로 콘솔 창을 찾아 즉시 숨긴다(SW_HIDE). 못 찾으면 그냥 둔다.
-
-    시작 워커 스레드에서 최대 timeout초 블록된다(모델 로드가 수십 초라 무해).
-    실패해도 서버 시작 자체는 계속된다 — 창만 보일 뿐이다.
-    주의: Windows Terminal이 기본 터미널이면 창 전체(다른 탭 포함)가 숨겨진다.
-    """
-    try:
-        import ctypes
-        user32 = ctypes.windll.user32
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            hwnd = user32.FindWindowW(None, title)
-            if hwnd:
-                user32.ShowWindow(hwnd, 0)  # SW_HIDE
-                return
-            time.sleep(0.04)
-    except Exception:  # noqa: BLE001 - 숨기기 실패가 서버 시작을 막으면 안 된다
-        pass
 
 
 # -- 서버 상태 스트림(기능 3) ------------------------------------------------
@@ -751,7 +695,10 @@ def _gpu_plan_payload(model: str, gpu: str = "", gpu_mode: str = "",
 
 
 def _start_payload() -> dict:
-    """서버를 백그라운드로 띄우고 즉시 돌아온다(모델 로드는 수십 초, 폴링은 뷰 몫)."""
+    """서버를 새 콘솔 창(보이는 cmd)으로 띄우고 즉시 돌아온다(모델 로드는 수십 초, 폴링은 뷰 몫).
+
+    표준 입출력을 리다이렉트하지 않아 서버 로그가 새 콘솔 창에 그대로 표시된다.
+    """
     root = config_io.BASALT_ROOT
     exe = root / "bin" / "basalt.exe"
     if not exe.is_file():
@@ -759,17 +706,12 @@ def _start_payload() -> dict:
     config_path = root / "basalt_config.json"
     if not config_path.is_file():
         raise RuntimeError(f"설정 파일을 찾을 수 없습니다: {config_path}")
-    hidden = _prepare_hidden_console()
-    cmd, cwd, flags = _start_command(hidden)
+    cmd, cwd, flags = _start_command()
     try:
-        subprocess.Popen(cmd, cwd=cwd, creationflags=flags,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL)
+        subprocess.Popen(cmd, cwd=cwd, creationflags=flags)
     except OSError as e:
         raise RuntimeError(f"서버 시작 실패: {e}") from e
-    if not hidden:
-        _hide_console_window(_console_title())  # 폴백 콘솔을 즉시 숨긴다(수백 ms 번쩍임 가능)
-    return {"status": "launched", "mode": "inherit" if hidden else "new-title",
+    return {"status": "launched", "mode": "new-console",
             "cmd": cmd, "cwd": cwd, "flags": int(flags)}
 
 

@@ -18,9 +18,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 try:
     from PySide6.QtCore import QCoreApplication
+    from basalt_gui import config_io
     from basalt_gui import controller
 except ImportError:  # PySide6 없는 환경에서는 이 파일 전체를 건너뜀
     controller = None
+    config_io = None
 
     class _Skip(unittest.TestCase):
         def test_skip(self):
@@ -164,6 +166,40 @@ class PostJsonPayloadTest(unittest.TestCase):
             result = controller._pricing_payload("127.0.0.1", 8080, {})
         err.close()
         self.assertEqual(result, {"status": "error", "code": 400, "message": "가격 오류"})
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class StartCommandTest(unittest.TestCase):
+    """서버 시작 명령: 콘솔 창을 숨기지 않고 보이게 띄우는지 확인한다."""
+
+    def test_command_uses_visible_new_console(self):
+        cmd, cwd, flags = controller._start_command()
+        self.assertIn("cmd.exe /c \"title", cmd)
+        self.assertIn(controller._console_title(), cmd)
+        self.assertIn("serve --config basalt_config.json", cmd)
+        self.assertEqual(cwd, str(config_io.BASALT_ROOT))
+        self.assertTrue(flags & controller.subprocess.CREATE_NEW_CONSOLE)
+        # 숨김 전용 플래그는 쓰지 않는다.
+        self.assertFalse(flags & getattr(controller.subprocess, "CREATE_NO_WINDOW", 0))
+
+    def test_start_payload_launches_without_stdio_redirect(self):
+        captured = {}
+
+        def fake_popen(cmd, cwd=None, creationflags=0, **kwargs):
+            captured["cmd"] = cmd
+            captured["cwd"] = cwd
+            captured["flags"] = creationflags
+            captured["kwargs"] = kwargs
+            return mock.MagicMock()
+
+        with mock.patch.object(controller.subprocess, "Popen", fake_popen):
+            result = controller._start_payload()
+        self.assertEqual(result["mode"], "new-console")
+        self.assertEqual(captured["cmd"], result["cmd"])
+        # stdout/stderr를 막으면 콘솔 창이 텅 비므로 리다이렉트하지 않아야 한다.
+        self.assertNotIn("stdout", captured["kwargs"])
+        self.assertNotIn("stderr", captured["kwargs"])
+        self.assertNotIn("stdin", captured["kwargs"])
 
 
 @unittest.skipUnless(controller is not None, "PySide6 없음")
