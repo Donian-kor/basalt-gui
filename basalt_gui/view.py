@@ -12,8 +12,6 @@ import json
 import os
 import sys
 import time
-from datetime import datetime
-from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer

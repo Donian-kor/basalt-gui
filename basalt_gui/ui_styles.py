@@ -49,20 +49,6 @@ QLabel#serverUptime {{
     font-size: 10pt;
     font-weight: 600;
 }}
-/* 상태 탭 히어로: Stitch Light처럼 밝은 표면 + 은은한 테두리로 상태만 먼저 읽히게 */
-QGroupBox[hero="true"] {{
-    border: 1px solid #E8EEF5;
-    border-radius: 12px;
-    margin-top: 12px;
-    padding-top: 10px;
-    background-color: #FFFFFF;
-}}
-QGroupBox[hero="true"]::title {{
-    color: #64748B;
-    background-color: #FFFFFF;
-    font-size: 10pt;
-    font-weight: 700;
-}}
 QLabel[heroModel="true"] {{ color: #0F172A; font-size: 14pt; font-weight: 700; }}
 QLabel[heroHint="true"] {{ color: #64748B; font-size: 10pt; }}
 QLabel#connBadge {{
@@ -80,15 +66,6 @@ QLabel#connBadge[state="checking"] {{
 QLabel#connBadge[state="down"] {{
     color: #991B1B; background-color: #FEE2E2; border: 1px solid #FCA5A5;
 }}
-QPushButton[heroButton="true"] {{
-    color: #334155;
-    background-color: #FFFFFF;
-    border: 1px solid #CBD5E1;
-}}
-QPushButton[heroButton="true"]:hover {{
-    color: #0F172A; background-color: #F1F5F9; border-color: #94A3B8;
-}}
-QPushButton[heroButton="true"]:pressed {{ background-color: #E2E8F0; }}
 QLineEdit[heroInput="true"] {{
     color: #0F172A; background-color: #FFFFFF; border: 1px solid #CBD5E1;
 }}
@@ -132,10 +109,8 @@ QGroupBox::title {{
     color: #334155;
     background-color: #F8FAFC;
 }}
-QGroupBox[metric="true"] {{ margin-top: 10px; padding-top: 6px; }}
 /* 설정 폼 카드: 제목 여백을 줄여 세로 공간을 아낀다. */
 QGroupBox[compactForm="true"] {{ margin-top: 8px; padding-top: 2px; }}
-QGroupBox[metric="true"]::title {{ color: #64748B; font-weight: 600; }}
 QLabel[metricValue="true"] {{
     color: {C_TEXT};
     font-size: 14pt;
@@ -325,23 +300,6 @@ QGroupBox[card="true"]::title {{
     background-color: {C_BACKGROUND};
     font-weight: 700;
 }}
-/* 시스템 상태: 슬롯·호스트·GPU를 색은 약하게, 구조는 분명하게 구분 */
-QFrame[sectionPanel="true"] {{
-    background-color: #EFF6FF;
-    border: 1px solid #DBEAFE;
-    border-radius: 9px;
-}}
-QFrame[sectionPanel="true"][tone="violet"] {{
-    background-color: #F5F3FF; border-color: #E9D5FF;
-}}
-QFrame[nestedCard="true"] {{
-    background-color: #FFFFFF;
-    border: 1px solid #E2E8F0;
-    border-radius: 8px;
-}}
-QLabel[sectionTitle="true"] {{ color: #1D4ED8; font-size: 12pt; font-weight: 700; }}
-QLabel[sectionTitle="true"][tone="violet"] {{ color: #6D28D9; }}
-QLabel[sectionTitle="true"][tone="cyan"] {{ color: #0E7490; }}
 /* 미니 그래프: 카드 안에서 얌전하게(점선 placeholder는 sparkline이 직접 그린다) */
 QWidget[sparkline="true"] {{
     background-color: #FFFFFF;

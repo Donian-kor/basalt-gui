@@ -462,10 +462,6 @@ class BenchPanelMixin:
         self.bench_summary_label.style().polish(self.bench_summary_label)
         self.bench_summary_label.setToolTip(str(message))
 
-    def _on_bench_error(self, message: str):
-        # 컨트롤러의 error 시그널(kind="bench")을 함께 받아 같은 자리에 표시한다.
-        self._on_bench_failed(message)
-
     def _bench_fill_table(self, entry: dict):
         self.bench_table.setRowCount(0)
         self._bench_show_meta(entry)
