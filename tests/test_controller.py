@@ -24,9 +24,11 @@ try:
     from PySide6.QtWidgets import QApplication
     from basalt_gui import config_io
     from basalt_gui import controller
+    from basalt_gui import view as view_module
 except ImportError:  # PySide6 없는 환경에서는 이 파일 전체를 건너뜀
     controller = None
     config_io = None
+    view_module = None
 
     class _Skip(unittest.TestCase):
         def test_skip(self):
@@ -204,6 +206,92 @@ class StartCommandTest(unittest.TestCase):
         self.assertNotIn("stdout", captured["kwargs"])
         self.assertNotIn("stderr", captured["kwargs"])
         self.assertNotIn("stdin", captured["kwargs"])
+
+    def test_start_payload_returns_proc_handle(self):
+        # 콘솔(cmd) 핸들을 돌려줘야 뷰가 조기 종료를 감지할 수 있다.
+        fake = mock.MagicMock()
+        with mock.patch.object(controller.subprocess, "Popen", return_value=fake):
+            result = controller._start_payload()
+        self.assertIs(result["_proc"], fake)
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class StartConsoleDeadTest(unittest.TestCase):
+    """서버 콘솔(cmd) 조기 종료 감지: 핸들 보관과 start_console_dead 상태."""
+
+    def test_dead_detection_states(self):
+        ctrl = controller.Controller("dummy.json")
+        # 추적 중인 프로세스가 없으면 죽은 것으로 보지 않는다.
+        self.assertEqual(ctrl.start_console_dead(), (False, None))
+        # 실행 중(poll=None)이면 살아 있음.
+        running = mock.MagicMock()
+        running.poll.return_value = None
+        ctrl._last_start_proc = running
+        self.assertEqual(ctrl.start_console_dead(), (False, None))
+        # 종료됨(poll=종료 코드)이면 감지 + 코드를 그대로 전달한다.
+        dead = mock.MagicMock()
+        dead.poll.return_value = 3
+        ctrl._last_start_proc = dead
+        self.assertEqual(ctrl.start_console_dead(), (True, 3))
+
+    def test_handle_done_start_stores_proc_and_submit_clears_it(self):
+        ctrl = controller.Controller(str(config_io.DEFAULT_CONFIG))
+        submits = []
+        ctrl._submit = lambda kind, fn, sig, *args: submits.append(kind)
+        fake = mock.MagicMock()
+        ctrl._handle_done("start", {"status": "launched", "_proc": fake},
+                          ctrl.server_started)
+        self.assertIs(ctrl._last_start_proc, fake)
+        # 새 시작 제출 전에는 이전 핸들을 비워야 한다(이전 죽은 콘솔의 오검출 방지).
+        stale = mock.MagicMock()
+        stale.poll.return_value = 1
+        ctrl._last_start_proc = stale
+        ctrl._submit_start()
+        self.assertIsNone(ctrl._last_start_proc)
+        self.assertEqual(submits, ["start"])
+
+
+@unittest.skipUnless(controller is not None and view_module is not None,
+                     "PySide6 없음")
+class PollTickConsoleDeadTest(unittest.TestCase):
+    """뷰 폴링 틱: 콘솔 조기 종료 시 90초 대기 없이 즉시 실패 복원."""
+
+    @staticmethod
+    def _make_stub(dead, rc, health_state="down"):
+        stub = mock.MagicMock()
+        stub.ctrl.start_console_dead.return_value = (dead, rc)
+        stub._health_state = health_state
+        stub._server_op = "starting"
+        stub._poll_left = 45
+        return stub
+
+    def test_dead_console_restores_immediately(self):
+        stub = self._make_stub(True, 3)
+        with mock.patch.object(view_module.QMessageBox, "critical") as crit:
+            view_module.MainWindow._poll_tick(stub)
+        stub._poll_timer.stop.assert_called_once()
+        self.assertIsNone(stub._server_op)          # 시작 잠금 해제 → 버튼 복구
+        stub._update_button_states.assert_called_once()
+        stub._on_check.assert_called_once()        # 배지·버튼을 실제 상태로 갱신
+        crit.assert_called_once()
+        self.assertIn("종료 코드 3", crit.call_args.args[2])
+
+    def test_alive_console_keeps_polling(self):
+        stub = self._make_stub(False, None)
+        with mock.patch.object(view_module.QMessageBox, "critical") as crit:
+            view_module.MainWindow._poll_tick(stub)
+        crit.assert_not_called()
+        self.assertEqual(stub._server_op, "starting")  # 아직 시작 대기 유지
+        stub._on_check.assert_called_once()             # 다음 틱까지 폴링 지속
+        stub._poll_timer.stop.assert_not_called()
+
+    def test_ok_health_stops_polling_before_dead_check(self):
+        stub = self._make_stub(True, 1, health_state="ok")
+        with mock.patch.object(view_module.QMessageBox, "critical") as crit:
+            view_module.MainWindow._poll_tick(stub)
+        # 서버가 이미 살아 있으면 콘솔 종료 감지보다 헬스 우선.
+        crit.assert_not_called()
+        stub._poll_timer.stop.assert_called_once()
 
 
 @unittest.skipUnless(controller is not None, "PySide6 없음")

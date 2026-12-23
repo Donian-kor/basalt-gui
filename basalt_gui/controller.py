@@ -708,11 +708,13 @@ def _start_payload() -> dict:
         raise RuntimeError(f"설정 파일을 찾을 수 없습니다: {config_path}")
     cmd, cwd, flags = _start_command()
     try:
-        subprocess.Popen(cmd, cwd=cwd, creationflags=flags)
+        proc = subprocess.Popen(cmd, cwd=cwd, creationflags=flags)
     except OSError as e:
         raise RuntimeError(f"서버 시작 실패: {e}") from e
+    # "_proc": 콘솔(cmd) 프로세스 핸들. 서버가 에러로 즉시 종료돼 창이 자동으로
+    # 닫힌 경우 뷰의 폴링이 조기 종료를 감지하는 데 쓴다(시그널로 전달된다).
     return {"status": "launched", "mode": "new-console",
-            "cmd": cmd, "cwd": cwd, "flags": int(flags)}
+            "cmd": cmd, "cwd": cwd, "flags": int(flags), "_proc": proc}
 
 
 def _stop_payload(host: str, port: int, force: bool = False, pids: dict | None = None,
@@ -831,6 +833,7 @@ class Controller(QObject):
         self._busy = False  # 저장/되돌리기 동시 실행 방지
         self._server_busy = False      # 시작/끄기/재시작 동시 실행 방지
         self._restart_pending = False  # 끄기 성공 후 시작으로 이어지는 재시작 체인
+        self._last_start_proc = None   # 마지막으로 띄운 서버 콘솔(cmd) 프로세스(조기 종료 감지용)
         self._last_host = "127.0.0.1"  # check()로 확인한 마지막 주소(끄기 검증에 사용)
         self._last_port = 8080
         self._version_busy = False     # 버전 조회 중복 실행 방지
@@ -882,6 +885,8 @@ class Controller(QObject):
             return
         if kind == "start":
             # 시작 요청은 Popen 즉시 반환. 이후 상태 전환은 뷰의 헬스 폴링이 담당.
+            res = result if isinstance(result, dict) else {}
+            self._last_start_proc = res.get("_proc")
             self._server_release()
             done_signal.emit(result)
             return
@@ -895,7 +900,7 @@ class Controller(QObject):
             if status in ("stopped", "already") and self._restart_pending:
                 # 재시작 체인: 끄기 성공 → 곧바로 시작 워커(뷰엔 시작 결과만 전달).
                 self._restart_pending = False
-                self._submit("start", _start_payload, self.server_started)
+                self._submit_start()
                 return
             self._server_release()
             done_signal.emit(result)
@@ -1160,6 +1165,27 @@ class Controller(QObject):
         except OSError:
             return False
 
+    def _submit_start(self):
+        # 이전 시작의 죽은 콘솔 핸들이 새 폴링의 조기 종료 감지를 오도하지 않게 비운다.
+        self._last_start_proc = None
+        self._submit("start", _start_payload, self.server_started)
+
+    def start_console_dead(self) -> tuple[bool, int | None]:
+        """마지막으로 띄운 서버 콘솔(cmd)이 종료됐는지 확인한다.
+
+        반환: (죽었음 여부, 종료 코드). 추적 중인 프로세스가 없으면 (False, None).
+        서버가 에러로 즉시 끝나 콘솔 창이 자동으로 닫힌 경우, 뷰의 폴링이
+        90초 대기 없이 이 값으로 실패를 감지해 버튼 상태를 복구한다.
+        """
+        proc = self._last_start_proc
+        if proc is None:
+            return False, None
+        try:
+            rc = proc.poll()
+        except Exception:  # noqa: BLE001 - 감지 실패가 폴링 자체를 막지 않게 한다
+            return False, None
+        return rc is not None, rc
+
     def start_server(self) -> bool:
         """서버를 백그라운드로 띄우고 즉시 돌아온다(상태 전환은 뷰 폴링)."""
         if not self._default_config_open():
@@ -1168,7 +1194,7 @@ class Controller(QObject):
         if not self._server_acquire():
             self.error.emit(("start", "이미 서버 작업이 진행 중입니다."))
             return False
-        self._submit("start", _start_payload, self.server_started)
+        self._submit_start()
         return True
 
     def stop_server(self, force: bool = False, pids: dict | None = None,

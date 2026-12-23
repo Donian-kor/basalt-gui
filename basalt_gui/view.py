@@ -442,7 +442,13 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
             return False
 
     def _on_start_server(self):
-        if not self.load_ok or self._busy_ui or self._server_op:
+        if not self.load_ok or self._busy_ui:
+            return
+        if self._server_op:
+            # 시작/끄기/재시작 진행 중 버튼이 잠긴 이유를 상태바로 알린다(무음 무시 방지).
+            self.statusBar().showMessage(
+                {"starting": "서버 시작 대기 중…", "restarting": "서버 재시작 중…",
+                 "stopping": "서버 끄는 중…"}.get(self._server_op, "서버 작업 중…"), 4000)
             return
         if self._health_state not in ("", "down"):
             # ok뿐 아니라 http-*/stalled도 포트를 쓰는 서버가 있다는 뜻 → 바로 시작 금지.
@@ -498,6 +504,21 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
     def _on_server_started(self, payload):
         st = payload.get("status") if isinstance(payload, dict) else ""
         if st == "launched":
+            # Popen 직후 콘솔(cmd) 프로세스가 이미 죽었는지 확인한다.
+            # 서버가 에러로 즉시 종료돼 창이 자동으로 닫히면 90초 폴링 없이
+            # 바로 실패로 복구한다(버튼 고정 방지).
+            dead, rc = self.ctrl.start_console_dead()
+            if dead:
+                self._server_op = None
+                self._update_button_states()
+                code_text = f" (종료 코드 {rc})" if rc is not None else ""
+                self.statusBar().showMessage(
+                    f"서버 시작 실패{code_text}: 콘솔 창이 자동으로 닫혔습니다.", 10000)
+                QMessageBox.critical(
+                    self, "서버 시작 실패",
+                    f"Basalt 서버가 시작 직후 종료됐습니다{code_text}.\n"
+                    "콘솔 창에 표시된 오류를 확인하고 다시 시도해 주세요.")
+                return
             # Popen이 끝나도 모델 로드 중이므로 건강 확인이 성공할 때까지
             # starting 상태를 유지해 시작 버튼의 중복 실행을 막는다.
             self._server_op = "starting"
@@ -557,6 +578,23 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
     def _poll_tick(self):
         if self._health_state == "ok":
             self._poll_timer.stop()
+            return
+        # 시작 콘솔(cmd)이 먼저 죽었는지 확인한다: 서버가 에러로 즉시 종료돼
+        # 창이 자동으로 닫힌 경우 90초를 기다리지 않고 바로 실패로 복원한다.
+        dead, rc = self.ctrl.start_console_dead()
+        if dead:
+            self._poll_timer.stop()
+            if self._server_op:
+                self._server_op = None
+            self._update_button_states()
+            code_text = f" (종료 코드 {rc})" if rc is not None else ""
+            self.statusBar().showMessage(
+                f"서버 콘솔이 종료돼 시작을 중단합니다{code_text}.", 10000)
+            self._on_check()  # 배지·버튼을 실제 상태(꺼짐)로 갱신
+            QMessageBox.critical(
+                self, "서버 시작 실패",
+                f"Basalt 서버 프로세스가 시작 직후 종료됐습니다{code_text}.\n"
+                "콘솔 창에 표시된 오류를 확인한 뒤 다시 시도해 주세요.")
             return
         self._poll_left -= 1
         if self._poll_left <= 0:
