@@ -253,6 +253,9 @@ _NUMERIC_FIELDS = {
     ("models", 0, "thinking-loop-tokens"): "int",
     ("models", 0, "idle-unload"): "int",
     ("models", 0, "idle-sleep"): "int",
+    ("models", 0, "kv-resident"): "int",       # 0.11.0 kv-disk의 조건 값(최소 20480)
+    ("models", 0, "vision-cache-mib"): "int",  # 0.11.0 신설: 미디어 임베딩 캐시 MiB
+    ("engine", "vram-reserve-mib"): "int",
     ("engine", "vram-reserve-mib"): "int",
     ("engine", "ram-reserve-mib"): "int",
     ("engine", "resident-budget-gib"): "int",
@@ -267,6 +270,7 @@ _NUMERIC_FIELDS = {
     ("server", "max-loaded-models"): "int",
     ("server", "max-queue"): "int",
     ("server", "queue-timeout"): "float",
+    ("server", "listen-fd"): "int",            # 0.11.0 신설(Linux 전용): 소켓 FD
 }
 
 
@@ -547,6 +551,19 @@ def validate(cfg: dict) -> list[str]:
         else:
             out.append(f"kv-pool 값이 잘못됐습니다: {kv_pool!r} "
                        "(true, \"full\" 또는 토큰 수여야 합니다).")
+    # 0.11.0: KV 디스크(kv-disk)와 그 조건 값 kv-resident를 미리 검사한다.
+    kvr = _safe_int(m.get("kv-resident", 0) or 0)
+    if kvr and kvr < 20480:
+        out.append(f"kv-resident는 최소 20480입니다(현재 {kvr}). 0(또는 항목 없음)은 스트리밍을 쓰지 않습니다.")
+    kv_disk = str(m.get("kv-disk") or "").strip()
+    if kv_disk:
+        if kv != "int8":
+            out.append("kv-disk는 kv=int8일 때만 동작합니다. kv를 int8로 바꾸세요.")
+        if kvr < 20480:
+            out.append("kv-disk는 kv-resident를 20480 이상으로 직접 지정해야 합니다.")
+    vcm = m.get("vision-cache-mib")
+    if vcm is not None and _safe_int(vcm) < 0:
+        out.append("vision-cache-mib는 0 이상이어야 합니다(0 = 사용 후 폐기).")
     if spec in (0, 1):
         out.append(f"spec={spec}: 예측 드래프터를 로드하지 않습니다. "
                    "생성 속도가 느려질 수 있습니다.")
@@ -559,6 +576,12 @@ def validate(cfg: dict) -> list[str]:
     if gpu_mode == "split":
         out.append("gpu-mode=split: 일부 모델(예: Mistral 5 Nano)은 layer split을 거부합니다. "
                    "시작 오류가 나면 peer나 한 장으로 바꾸세요.")
+    if gpu_mode == "tensor":
+        # 0.11.0: 두 카드가 모든 레이어를 나눠 계산한다(지원 모델 한정).
+        if "," not in gpu_text:
+            out.append("gpu-mode=tensor: 카드 두 장이 필요합니다. gpu에 '0,1'처럼 두 장을 적으세요.")
+        out.append("gpu-mode=tensor: Qwen4-35B-A3B·Mistral 5 Nano만 지원합니다(0.11.0). "
+                   "RTX 50(sm_120) 두 장이 필요하고 Mistral 5 Nano는 한 슬롯·vision off 조건입니다.")
     if vision not in (None, "off", "dynamic"):
         out.append(f"vision={vision}: 일부 모델(예: Mistral 5 Nano)은 dynamic만 허용합니다"
                    "(cpu·GPU 번호는 거부).")
@@ -617,6 +640,9 @@ def validate(cfg: dict) -> list[str]:
                 out.append("queue-timeout은 0 이상이어야 합니다(0 = 제한 없음).")
         except (TypeError, ValueError):
             out.append(f"queue-timeout 값이 잘못됐습니다: {queue_timeout!r}")
+    listen_fd = server.get("listen-fd")
+    if listen_fd is not None and _safe_int(listen_fd) > 0 and platform.system() != "Linux":
+        out.append("listen-fd는 Linux 전용입니다(systemd 소켓 활성화). Windows에서는 설정하지 마세요.")
     model_path = str(m.get("model", ""))
     if _is_later_pack_part(model_path):
         out.append("여러 파일로 나뉜 팩은 1번 파트(-01)만 고를 수 있습니다: "

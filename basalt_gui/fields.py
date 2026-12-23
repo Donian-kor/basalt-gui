@@ -32,6 +32,8 @@ KV_POOL_PATH = ("models", 0, "kv-pool")  # 0.8.0 신설: 값 형식이 섞여 �
 EXPERT_CACHE_PATH = ("engine", "expert-cache")  # 0.8.0 신설: 비우면 auto, 숫자면 그 개수를 정확히 쓴다
 PEER_RESERVE_PATH = ("engine", "peer-reserve-mib")  # 0.9.0 신설: 숫자 또는 카드별 숫자 목록
 SEED_PATH = ("models", 0, "seed")  # 비우면 요청 기본(랜덤): 뷰가 빈 값을 항목 삭제로 처리한다
+KV_DISK_PATH = ("models", 0, "kv-disk")  # 0.11.0 신설: 비우면 끔(항목 삭제)
+LISTEN_FD_PATH = ("server", "listen-fd")  # 0.11.0 신설(Linux 전용): 0이면 끔(항목 삭제)
 
 
 FIELDS: list[Field] = [
@@ -45,8 +47,10 @@ FIELDS: list[Field] = [
     Field(("models", 0, "gpu-mode"), "GPU 모드", "combo",
           "카드 여러 장을 함께 쓸 때의 방식입니다. gpu에 두 장 이상을 적으면 필수입니다.\n"
           "peer = 메인 카드 + 보조 카드(전문가·프롬프트 분담), split = 레이어를 나눠 배치, pool = 카드마다 별도 엔진(서버 전용).\n"
-          "tensor는 값만 받아들이고 모든 모델이 거부합니다. 모델에 따라 못 쓰는 모드가 있습니다(예: Mistral 5 Nano는 split 거부).\n"
-          "비워 두면(한 장일 때) 쓰지 않습니다.", None, ("peer", "split", "pool")),
+          "tensor = 두 카드가 모든 레이어를 나눠 계산(0.11.0 신규). Qwen4-35B-A3B·Mistral 5 Nano만 지원하며 "
+          "RTX 50(sm_120) 두 장이 필요합니다(Mistral 5 Nano는 한 슬롯·vision off 조건).\n"
+          "모델에 따라 못 쓰는 모드가 있습니다(예: Mistral 5 Nano는 split 거부). 비워 두면(한 장일 때) 쓰지 않습니다.",
+          None, ("peer", "split", "tensor", "pool")),
     Field(("models", 0, "gpu-share"), "GPU 비율", "line",
           "카드별 상대 비율입니다(gpu 순서대로 양수, 예: '1,1' 또는 '2,1').\n"
           "비워 두면 엔진이 여유 VRAM에 맞춰 나눕니다.", None),
@@ -73,6 +77,17 @@ FIELDS: list[Field] = [
           "on = 대화 길이에 따라 KV 풀을 늘렸다 줄입니다.\n"
           "full = 슬롯마다 컨텍스트 전체를 시작부터 확보합니다(시작이 무겁고 전문가 캐시가 줄 수 있습니다).\n"
           "숫자(300000)나 32k·1M 같은 토큰 수는 그만큼을 시작부터 확보합니다. 너무 크게 잡으면 시작이 거부될 수 있습니다.", None),
+    Field(("models", 0, "kv-resident"), "KV 상주 셀", "int",
+          "KV 스트리밍: 각 QSA 레이어의 첫 N셀만 VRAM에 두고 나머지는 페이지 고정 RAM에서 읽습니다"
+          "(최소 20480, 검증 창 10 이상이면 행당 2,056셀이 더 필요).\n"
+          "0(기본) = 전부 VRAM. KV 디스크(kv-disk)를 쓰려면 20480 이상으로 직접 지정해야 합니다.\n"
+          "Qwen3.8-Flash-Next·Qwen4-35B-A3B·Qwen3.8-27B 전용입니다(0.11.0의 kv-disk와 함께 쓰는 값).",
+          None, lo=0, hi=1048576, step=2048),
+    Field(KV_DISK_PATH, "KV 디스크", "line",
+          "0.11.0 신설. 스트리밍 INT8 KV를 이 폴더의 파일에 저장해 페이지 고정 RAM을 아낍니다"
+          "(128K 컨텍스트에서 1.29GiB → 약 94MiB).\n"
+          "조건: kv=int8 + kv-resident를 20480 이상으로 직접 지정 + 대화 1개. 비우면 끔.\n"
+          "디스크에서 블록을 읽으므로 컨텍스트가 kv-resident 안에 다 들 때 손실이 가장 작습니다. Qwen4-35B-A3B 전용.", None),
     # ---- 모델: 예측·이미지 ----
     Field(("models", 0, "drafter"), "드래프터", "combo",
           "다음 토큰을 미리 예측하는 장치.\n"
@@ -85,9 +100,10 @@ FIELDS: list[Field] = [
     Field(("models", 0, "spec"), "예측 창", "int",
           "한 번에 검증할 예측 토큰 수.\n"
           "0 또는 1이면 예측을 끄고 드래프터를 로드하지 않습니다(메모리 절약, 느려질 수 있음).\n"
-          "2 이상이면 예측+검증을 켭니다. 모델별 기본값이 다릅니다(예: Mistral 5 Nano MTP 기본 4, Qwen3.8-27B는 최대 16).\n"
-          "시작 로그에는 spec= 대신 verify-window=로 표시됩니다(0.9.0).",
-          8, lo=0, hi=16),
+          "2 이상이면 예측+검증을 켭니다. 모델별 기본값이 다릅니다(예: Mistral 5 Nano MTP 기본 4, MTP 드래프터 기본 8).\n"
+          "0.11.0부터 Qwen4-35B-A3B는 한 카드·슬롯 1에서 반복 시리즈를 최대 32행까지 검증하고(--spec 32), "
+          "Muse Glimmer 1.5는 시리즈 64행까지입니다. 시작 로그에는 spec= 대신 verify-window=로 표시됩니다(0.9.0).",
+          8, lo=0, hi=64),
     Field(("models", 0, "fit-max-tokens"), "생성분 맞춤", "check",
           "프롬프트+생성이 컨텍스트를 넘지 않도록 max_tokens를 맞춥니다.\n"
           "꺼두면 한도 초과 요청이 오류가 날 수 있습니다.", True),
@@ -157,6 +173,11 @@ FIELDS: list[Field] = [
           "다음 요청은 몇 초 안에 깨어납니다. Linux 전용. 0 = 끄기.", None, lo=0, hi=86400, step=60),
     Field(("models", 0, "media-cache"), "이미지 캐시", "check",
           "vision=dynamic일 때, 전에 본 이미지를 다시 인코딩하지 않고 보관된 임베딩으로 보냅니다.", False),
+    Field(("models", 0, "vision-cache-mib"), "미디어 캐시 크기", "int",
+          "0.11.0 신설. 인코딩한 이미지·비디오 임베딩을 서버가 RAM에 보관하는 MiB(비전 인코더별, 엔진 기본 1024).\n"
+          "0 = 사용 후 바로 폐기. 긴 영상을 다시 쓰려면 임베딩 합계보다 크게 잡습니다.\n"
+          "media-cache(이미지 캐시)가 켜지면 검증된 바이트도 이 RAM에 더해집니다. "
+          "GUI에서 0으로 보여도 항목이 없으면 기본 1024가 적용됩니다.", None, lo=0, hi=1048576, step=256),
     Field(("models", 0, "grammar"), "문법 강제", "check",
           "도구 호출·JSON 형식을 엔진 안에서 스키마에 맞게 강제합니다.\n"
           "끄면 지원하지 않는 JSON 형식 요청은 400으로 거부됩니다.", False),
@@ -223,6 +244,15 @@ FIELDS: list[Field] = [
           "RAM이나 디스크 캐시가 받아 주면 그쪽으로 옮기고, 아니면 버립니다. KV와 전문가 캐시 공간이 돌아옵니다.\n"
           "버려진 대화가 메모리를 붙잡는 것을 막고, 다음 요청은 다시 프롬프트를 읽습니다.",
           0, lo=0, hi=86400, step=60),
+    Field(("engine", "conversation-cache-page-lock"), "대화 페이지 고정", "combo",
+          "0.11.0 신설. RAM에 주차한 대화의 페이지를 고정할지입니다(기본 on).\n"
+          "off = 페이지 고정을 끕니다. 대화 캐시는 계속 동작하지만 OS가 페이지를 스왑으로 내보낼 수 있습니다. "
+          "Windows에서 페이지 고정이 느린 PC에 권합니다.", None, ("on", "off")),
+    Field(("engine", "conversation-cache-park-mode"), "디스크 저장 방식", "combo",
+          "0.11.0 신설. 대화를 디스크 계층(conversation-cache-disk-mib, 이 도구에는 항목 없음)으로 옮길 때의 방식.\n"
+          "auto(기본) = RAM 계층이 이미지를 못 담거나 받아들이지 못할 때 세션에서 바로 기록하고, 그 외엔 전체를 RAM에 올린 뒤 기록.\n"
+          "stream = 가능한 곳마다 세션에서 스트리밍으로 기록. image = 기존 방식(항상 전체를 RAM에 먼저 올림).",
+          None, ("auto", "stream", "image")),
     Field(("engine", "no-prompt-split"), "프롬프트 분할", "check",
           "0.9.0부터: peer(보조 카드) 모드에서 보조 카드가 프롬프트 레이어를 맡지 않게 합니다.\n"
           "긴 프롬프트를 메인 카드만 읽는 대신, 보조 카드는 전문가 행 계산은 계속합니다.\n"
@@ -245,6 +275,10 @@ FIELDS: list[Field] = [
           "0.8.0부터: 웹 페이지를 별도 포트로 분리합니다. 0이면 넣지 않은 것으로 봅니다.\n"
           "분리하면 웹 페이지·상태 스트림·모델 제어(언로드 등)만 이 포트로 가고, "
           "API(/v1 등)는 포트 그대로입니다. 포트와는 달라야 합니다.", None, lo=0, hi=65535),
+    Field(LISTEN_FD_PATH, "리슨 FD", "int",
+          "0.11.0 신설. host/port 대신 이미 열려 있는 소켓 FD 번호로 API를 서비스합니다"
+          "(systemd 소켓 활성화가 3을 넘김). Linux 전용이며 Windows에서는 쓰지 마세요.\n"
+          "web-port는 여전히 자기 포트를 바인딩합니다. 0(기본) = 끔.", None, lo=0, hi=4096),
     # ---- 서버: 대기열·풀 ----
     Field(("server", "max-loaded-models"), "동시 모델 수", "int",
           "0.8.0부터: 동시에 올려둘 모델 수(기본 1). 0이면 넣지 않은 것으로 봅니다.\n"

@@ -2,7 +2,7 @@
 
 Basalt LLM 엔진의 설정 파일(`basalt_config.json`)을 GUI로 편집하고,
 서버 시작/끄기, 상태·로그 확인, 사용량(가격/누계) 관리, 벤치마크 실행과 결과
-확인(이력 저장)을 한곳에서 하는 도구입니다. **Basalt 0.10.0** 기준으로 동작합니다.
+확인(이력 저장)을 한곳에서 하는 도구입니다. **Basalt 0.11.0** 기준으로 동작합니다.
 
 ## 실행 방법
 
@@ -23,6 +23,22 @@ PySide6가 필요합니다. Basalt 설치 폴더는 `BASALT_ROOT` 환경 변수,
   최적값을, 다른 PC에서는 공식 기본값만 추천합니다. 컴퓨터마다 다른 항목은 버튼이 꺼집니다.
 - **로그**: 화면은 새 시작마다 깨끗하게, 파일(`%LOCALAPPDATA%\BasaltGui\basalt_gui.log`)은
   이어서 기록합니다.
+
+## Basalt 0.11.0 지원 항목
+
+- 0.11.0 서버와 호환 확인: 설정 파일 형식(version 2) 그대로, 제거된 플래그 없음.
+- 새 설정 항목: `kv-disk`(KV 디스크)와 그 조건 값 `kv-resident`(KV 상주 셀),
+  `vision-cache-mib`(미디어 캐시 크기), `conversation-cache-page-lock`(대화 페이지 고정),
+  `conversation-cache-park-mode`(디스크 저장 방식), `listen-fd`(리슨 FD, Linux 전용).
+- `gpu-mode` 선택지에 `tensor` 추가: Qwen4-35B-A3B·Mistral 5 Nano를 두 카드가 모든 레이어를
+  나눠 계산합니다(RTX 50/sm_120 두 장 필요, Mistral 5 Nano는 한 슬롯·vision off 조건).
+- `spec`(예측 창) 상한을 64로 확대: Qwen4-35B-A3B는 한 카드·슬롯 1에서 반복 시리즈를
+  최대 32행까지 검증합니다(`--spec 32`).
+- 0.11.0 동작 변경 메모: `ram-reserve-mib`는 호스트 RAM 기준으로 적용(컨테이너 몫은 2GiB로 제한),
+  `prompt-cache-every` 기본이 0(끔)으로 바뀌었으며 이 항목은 GUI에 없습니다.
+- 웹 콘솔에서 설정 파일을 직접 편집할 수 있게 됐습니다. API 키 없이 서버를 띄우면 같은 사설망의
+  누구나 설정을 바꿀 수 있으니(접근·프로그램·덮어쓰기 파일·디버그 항목 제외) API 키 사용을 권합니다.
+- 미노출 항목: `diag-tensor-link`(진단용), `prompt-cache-every`.
 
 ## Basalt 0.9.0 지원 항목
 

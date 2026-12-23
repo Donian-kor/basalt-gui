@@ -290,6 +290,47 @@ class ValidateTest(TempDirCase):
         cfg["models"][0]["kv-pool"] = True
         self.assertFalse(any("kv-pool" in w for w in config_io.validate(cfg)))
 
+    def test_kv_disk_requires_int8_and_resident(self):
+        # 0.11.0: kv-disk는 kv=int8 + kv-resident 20480 이상이 조건이다.
+        cfg = _healthy_cfg()
+        cfg["models"][0]["kv-disk"] = "data/kv-disk"
+        warnings = config_io.validate(cfg)
+        self.assertTrue(any("kv=int8" in w for w in warnings), warnings)
+        self.assertTrue(any("20480" in w for w in warnings), warnings)
+        cfg["models"][0]["kv"] = "int8"
+        cfg["models"][0]["kv-resident"] = 20480
+        warnings = config_io.validate(cfg)
+        self.assertFalse(any("kv-disk" in w for w in warnings), warnings)
+
+    def test_kv_resident_minimum_warns(self):
+        # 0.11.0: kv-resident는 최소 20480(엔진 도움말 기준)이다.
+        cfg = _healthy_cfg()
+        cfg["models"][0]["kv-resident"] = 1024
+        warnings = config_io.validate(cfg)
+        self.assertTrue(any("최소 20480" in w for w in warnings), warnings)
+        cfg["models"][0]["kv-resident"] = 20480
+        self.assertFalse(any("kv-resident" in w for w in config_io.validate(cfg)))
+
+    def test_tensor_mode_needs_two_cards_and_supported_models(self):
+        # 0.11.0: tensor는 두 카드 + Qwen4-35B-A3B·Mistral 5 Nano 한정이다.
+        cfg = _healthy_cfg()
+        cfg["models"][0]["gpu"] = "0"
+        cfg["models"][0]["gpu-mode"] = "tensor"
+        warnings = config_io.validate(cfg)
+        self.assertTrue(any("카드 두 장이 필요합니다" in w for w in warnings), warnings)
+        self.assertTrue(any("Qwen4-35B-A3B·Mistral 5 Nano만 지원" in w for w in warnings), warnings)
+
+    def test_listen_fd_windows_warns(self):
+        # 0.11.0: listen-fd는 Linux 전용이다.
+        cfg = _healthy_cfg()
+        cfg["server"]["listen-fd"] = 3
+        with mock.patch.object(config_io.platform, "system", return_value="Windows"):
+            warnings = config_io.validate(cfg)
+        self.assertTrue(any("listen-fd는 Linux 전용" in w for w in warnings), warnings)
+        with mock.patch.object(config_io.platform, "system", return_value="Linux"):
+            warnings = config_io.validate(cfg)
+        self.assertFalse(any("listen-fd" in w for w in warnings), warnings)
+
     def test_later_pack_part_warns(self):
         (self.dir / "models" / "pack-02.basalt").write_bytes(b"x")
         warnings = config_io.validate(_healthy_cfg("models/pack-02.basalt"))

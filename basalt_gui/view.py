@@ -57,8 +57,8 @@ from .window_state import (
     _save_table_widths, _save_window_geometry,
 )
 from .fields import (
-    EXPERT_CACHE_PATH, FIELDS, KV_POOL_PATH, MODEL_PATH, PEER_RESERVE_PATH, PROFILE_PATH,
-    SEED_PATH, SECTIONS, Field,
+    EXPERT_CACHE_PATH, FIELDS, KV_DISK_PATH, KV_POOL_PATH, LISTEN_FD_PATH, MODEL_PATH,
+    PEER_RESERVE_PATH, PROFILE_PATH, SEED_PATH, SECTIONS, Field,
     _field_tooltip,
 )
 
@@ -1072,6 +1072,18 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                     if isinstance(first, dict):
                         first.pop("seed", None)
                     continue
+            if f.path == KV_DISK_PATH and val == "":
+                # 빈 값은 항목 삭제로 처리한다(0.11.0 kv-disk: 비우면 끔).
+                first = cfg.get("models", [{}])[0] if isinstance(cfg.get("models"), list) else {}
+                if isinstance(first, dict):
+                    first.pop("kv-disk", None)
+                continue
+            if f.path == LISTEN_FD_PATH and val == 0:
+                # 0은 항목 삭제로 처리한다(0.11.0 listen-fd: 끔). 0이 그대로 저장되면 시작이 거부된다.
+                srv = cfg.get("server")
+                if isinstance(srv, dict):
+                    srv.pop("listen-fd", None)
+                continue
             # 원본 파일에 없던 경로는 중립 기본값일 때 넣지 않는다(기본값이 새로 생기지 않음).
             # 프리셋/추천으로 값을 바꾸면 중립값이 아니어서 정상 기록된다.
             if f.path not in self._orig_paths and val == neutral.get(f.kind):

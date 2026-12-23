@@ -86,6 +86,27 @@ class AdvancedFieldsTest(unittest.TestCase):
             self.assertIn(opt, f.opts)
 
 
+class Fields011Test(unittest.TestCase):
+    def test_new_0_11_fields_exist(self):
+        paths = {f.path for f in fields.FIELDS}
+        for path in (("models", 0, "kv-disk"), ("models", 0, "kv-resident"),
+                     ("models", 0, "vision-cache-mib"),
+                     ("engine", "conversation-cache-page-lock"),
+                     ("engine", "conversation-cache-park-mode"),
+                     ("server", "listen-fd")):
+            self.assertIn(path, paths)
+
+    def test_gpu_mode_has_tensor(self):
+        # 0.11.0: tensor 모드가 Qwen4-35B-A3B·Mistral 5 Nano에서 허용됐다.
+        f = next(f for f in fields.FIELDS if f.path == ("models", 0, "gpu-mode"))
+        self.assertIn("tensor", f.opts)
+
+    def test_spec_upper_bound_raised(self):
+        # 0.11.0: Qwen4 반복 시리즈 32행, Muse Glimmer 64행까지 검증 가능.
+        f = next(f for f in fields.FIELDS if f.path == ("models", 0, "spec"))
+        self.assertGreaterEqual(f.hi, 32)
+
+
 class SlotState09Test(unittest.TestCase):
     def test_preempted_is_translated(self):
         # 0.9.0 배치 스케줄러의 선점 상태가 영문 원문 대신 한글로 나와야 한다.
