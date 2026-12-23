@@ -9,7 +9,7 @@ Basalt LLM 엔진의 설정 파일(`basalt_config.json`)을 GUI로 편집하고,
 - `basalt-gui.pyw`를 더블클릭합니다 (콘솔 없는 실행, PySide6 확인 후 재실행).
 - 또는 프로젝트 루트에서: `python -m basalt_gui.view`
 
-PySide6가 필요합니다. Basalt 설치 폴더는 `BASALT_ROOT` 환경 변수, 후보 폴더의
+PySide6가 필요합니다(`pip install -r requirements.txt`). Basalt 설치 폴더는 `BASALT_ROOT` 환경 변수, 후보 폴더의
 `bin\basalt.exe`, PATH 순으로 자동 탐색하며 찾지 못하면 `C:\basalt`를 기본값으로 씁니다.
 
 ## 주요 기능
