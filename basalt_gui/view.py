@@ -823,6 +823,9 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
             self.statusBar().showMessage(
                 f"저장 완료 - 서버를 재시작해야 적용됩니다. 백업: {Path(backup).name if backup else '없음(새 파일)'}",
                 10000)
+        # 저장 후에는 위젯 값이 파일에 반영됐으므로 자동 조정 표시를 비운다.
+        # 남겨 두면 다음 저장 때도 같은 '자동 조정됨' 줄이 변경으로 다시 떠오른다.
+        self.clamped = {}
         self._refresh_field_marks()
         close_after_save = self._close_after_save
         self._close_after_save = False

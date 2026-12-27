@@ -9,6 +9,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -104,6 +105,18 @@ class MissingFieldStateTest(unittest.TestCase):
         form.inputs[("engine", "pool-workers")].setValue(1)
         self.assertEqual(len(form._check_dirty()), 1)
         self.assertEqual(form._gather()["engine"]["pool-workers"], 1)
+
+
+@unittest.skipUnless(view is not None, "PySide6 없음")
+class SavedStateTest(unittest.TestCase):
+    def test_saved_clears_clamped_marks(self):
+        # 범위 밖이라 자동 조정된 항목은 저장 후 다음 저장 때 다시 변경으로 뜨면 안 된다.
+        stub = mock.MagicMock()
+        stub._close_after_save = False
+        stub._pending_after_save = None
+        stub.clamped = {("server", "queue-timeout"): 999999}
+        view.MainWindow._on_saved(stub, ("", {"models": [{}]}, []))
+        self.assertEqual(stub.clamped, {})
 
 
 if __name__ == "__main__":
