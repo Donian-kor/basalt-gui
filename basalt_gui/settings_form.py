@@ -751,6 +751,27 @@ class SettingsFormMixin:
                 self.clamped.pop(f.path, None)
             w.setValue(num)
 
+    def _missing_value_is_neutral(self, f: Field) -> bool:
+        """원래 설정 파일에 없던 항목이 아직 손대지 않은 기본 표시값인지.
+
+        숫자 스핀박스는 최솟값이 0보다 크면 QSpinBox가 0을 최솟값으로 바꿔
+        표시하므로, 설정에 키가 없을 때의 값은 종류별 중립값이 아니라
+        그 위젯의 최솟값이다.
+        """
+        if f.path in self._orig_paths:
+            return False
+        val = self._value(f.path)
+        w = self.inputs.get(f.path)
+        if isinstance(w, QDoubleSpinBox):
+            # _set_widget은 0을 넣으므로 범위가 0을 포함하면 0, 아니면 가까운 끝값이 된다.
+            neutral_f = min(max(0.0, float(w.minimum())), float(w.maximum()))
+            return val == round(neutral_f, 2)
+        if isinstance(w, QSpinBox):
+            neutral_i = min(max(0, int(w.minimum())), int(w.maximum()))
+            return val == neutral_i
+        neutral = {"int": 0, "float": 0.0, "check": False, "line": "", "combo": ""}
+        return val == neutral.get(f.kind)
+
     def _gather(self) -> dict:
         cfg = copy.deepcopy(self.cfg)
         for section in ("engine", "server", "models"):
@@ -759,7 +780,6 @@ class SettingsFormMixin:
                     cfg["models"] = [{}]
             else:
                 cfg.setdefault(section, {})
-        neutral = {"int": 0, "float": 0.0, "check": False, "line": "", "combo": ""}
         for f in FIELDS:
             w = self.inputs[f.path]
             if isinstance(w, QLineEdit):
@@ -818,7 +838,7 @@ class SettingsFormMixin:
                 continue
             # 원본 파일에 없던 경로는 중립 기본값일 때 넣지 않는다(기본값이 새로 생기지 않음).
             # 프리셋/추천으로 값을 바꾸면 중립값이 아니어서 정상 기록된다.
-            if f.path not in self._orig_paths and val == neutral.get(f.kind):
+            if self._missing_value_is_neutral(f):
                 continue
             config_io.set_path(cfg, f.path, val)
         return cfg

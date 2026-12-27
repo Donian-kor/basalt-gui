@@ -731,9 +731,8 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         if f.path not in self.inputs:
             return False
         val = self._value(f.path)
-        neutral = {"int": 0, "float": 0.0, "check": False, "line": "", "combo": ""}
         # _gather에서 파일에 쓰지 않는 '원래 없던 중립값'은 변경으로 세지 않는다.
-        if f.path not in self._orig_paths and val == neutral.get(f.kind):
+        if self._missing_value_is_neutral(f):
             return False
         return config_io.get_path(self.cfg, f.path) != val
 

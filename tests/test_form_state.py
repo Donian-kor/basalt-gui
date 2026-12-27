@@ -1,0 +1,110 @@
+"""설정 폼의 변경 감지·저장(_gather) 상태 테스트.
+
+설정 파일에 없는 항목은 엔진 기본값을 쓴다는 뜻이므로, 화면에 표시된
+기본값을 변경으로 오인하거나 저장 시 새로 써 넣지 않아야 한다.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+try:
+    from PySide6.QtWidgets import QApplication
+    from basalt_gui import config_io
+    from basalt_gui import view
+    from basalt_gui.fields import FIELDS
+except ImportError:  # PySide6 없는 환경
+    QApplication = None
+    config_io = None
+    view = None
+    FIELDS = []
+
+
+class _Form(view.SettingsFormMixin if view is not None else object):
+    """MainWindow 없이 폼 입력 위젯과 변경 감지만 검사하는 최소 객체."""
+
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        self._orig_paths = {f.path for f in FIELDS
+                            if config_io.has_path(cfg, f.path)}
+        self.clamped = {}
+        self._unknown_combo = {}
+        self.inputs = {}
+        self._model_combo = None
+        self._profile_combo = None
+        self._hardware = {}
+        for f in FIELDS:
+            w = self._make_input(f)
+            self.inputs[f.path] = w
+            self._set_widget(w, f, config_io.get_path(cfg, f.path))
+
+    # 실제 빌드에서 연결하는 시그널 핸들러(테스트에선 필요 없음).
+    def _refresh_field_marks(self, *args):
+        pass
+
+    def _on_model_combo_activated(self, *args):
+        pass
+
+    def _on_profile_combo_activated(self, *args):
+        pass
+
+    def _value(self, path):
+        return view.MainWindow._value(self, path)
+
+    def _field_is_changed(self, f):
+        return view.MainWindow._field_is_changed(self, f)
+
+    def _check_dirty(self):
+        return view.MainWindow._check_dirty(self)
+
+
+@unittest.skipUnless(view is not None, "PySide6 없음")
+class MissingFieldStateTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if QApplication.instance() is None:
+            cls._app = QApplication([])
+
+    def _min_cfg(self):
+        return {"models": [{"model": "models/test.basalt"}],
+                "engine": {}, "server": {}}
+
+    def test_missing_fields_not_dirty_on_load(self):
+        form = _Form(self._min_cfg())
+        # checkpoint-pool-mib(최소 128), pool-workers(최소 1), stall-seconds(최소 30),
+        # port(최소 1), max-context(최소 1024), frequency-penalty(최소 음수) 등
+        self.assertEqual(form._check_dirty(), [])
+
+    def test_gather_does_not_write_untouched_missing_fields(self):
+        form = _Form(self._min_cfg())
+        gathered = form._gather()
+        self.assertEqual(gathered["engine"], {})
+        self.assertEqual(gathered["server"], {})
+        self.assertEqual(gathered["models"][0],
+                         {"model": "models/test.basalt"})
+
+    def test_changed_missing_field_is_dirty_and_saved(self):
+        form = _Form(self._min_cfg())
+        form.inputs[("engine", "pool-workers")].setValue(4)
+        dirty = form._check_dirty()
+        self.assertEqual(len(dirty), 1)
+        self.assertIn("pool-workers", dirty[0])
+        self.assertEqual(form._gather()["engine"].get("pool-workers"), 4)
+
+    def test_present_field_change_still_detected(self):
+        cfg = self._min_cfg()
+        cfg["engine"]["pool-workers"] = 4
+        form = _Form(cfg)
+        self.assertEqual(form._check_dirty(), [])
+        form.inputs[("engine", "pool-workers")].setValue(1)
+        self.assertEqual(len(form._check_dirty()), 1)
+        self.assertEqual(form._gather()["engine"]["pool-workers"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
