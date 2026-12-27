@@ -338,13 +338,14 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
             # 버튼 상태는 _update_button_states가 _server_op를 확인해 유지한다.
             self.statusBar().showMessage(message or "준비", 5000)
 
-    def _on_check(self, fetch_version: bool = False):
+    def _on_check(self, fetch_version: bool = False, reset_badge: bool = True):
         host = str(self._value(("server", "host")) or "127.0.0.1")
         try:
             port = int(self._value(("server", "port")) or 8080)
         except (TypeError, ValueError):
             port = 8080
-        self._set_server_big_state("")
+        if reset_badge:
+            self._set_server_big_state("")
         self._start_status_streams(host, port)
         self.ctrl.check(host, port)
         if fetch_version:
@@ -550,13 +551,19 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                 self.ctrl.cancel_server_op()
             return
         self._server_op = None
-        self._update_button_states()
+        if st in ("stopped", "already"):
+            # 끄기 워커가 포트 닫힘을 확인한 순간이므로, 헬스 재확인을 기다리지 않고
+            # 배지·버튼·경과 시간을 곧바로 '꺼짐'으로 반영한다.
+            self._on_health("down")
+            self._set_connection_status("연결: 서버 꺼짐", "down")
+        else:
+            self._update_button_states()
         if st == "stopped":
             self.statusBar().showMessage(str(res.get("detail") or "서버를 껐습니다."), 8000)
-            self._on_check()
+            self._on_check(reset_badge=False)
         elif st == "already":
             self.statusBar().showMessage("서버가 이미 꺼져 있습니다.", 5000)
-            self._on_check()
+            self._on_check(reset_badge=False)
         elif st == "busy":
             notes = "\n".join(f"- {n}" for n in (res.get("notes") or []))
             QMessageBox.warning(

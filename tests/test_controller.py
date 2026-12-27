@@ -294,6 +294,39 @@ class PollTickConsoleDeadTest(unittest.TestCase):
         stub._poll_timer.stop.assert_called_once()
 
 
+@unittest.skipUnless(controller is not None and view_module is not None,
+                     "PySide6 없음")
+class ServerStoppedViewTest(unittest.TestCase):
+    """서버 끄기 완료 시 배지·버튼을 헬스 재확인 없이 즉시 '꺼짐'으로 반영."""
+
+    def _stub(self):
+        stub = mock.MagicMock()
+        stub._server_op = "stopping"
+        return stub
+
+    def test_stopped_applies_down_immediately(self):
+        stub = self._stub()
+        view_module.MainWindow._on_server_stopped(stub, {"status": "stopped"})
+        self.assertIsNone(stub._server_op)
+        stub._on_health.assert_called_once_with("down")
+        stub._set_connection_status.assert_called_once_with("연결: 서버 꺼짐", "down")
+        # 배지를 '확인 중'으로 되돌리지 않도록 reset_badge=False로 백그라운드 확인만 한다.
+        stub._on_check.assert_called_once_with(reset_badge=False)
+
+    def test_already_applies_down_immediately(self):
+        stub = self._stub()
+        view_module.MainWindow._on_server_stopped(stub, {"status": "already"})
+        stub._on_health.assert_called_once_with("down")
+        stub._on_check.assert_called_once_with(reset_badge=False)
+
+    def test_busy_keeps_checking_badge_until_health_result(self):
+        stub = self._stub()
+        with mock.patch.object(view_module.QMessageBox, "warning"):
+            view_module.MainWindow._on_server_stopped(stub, {"status": "busy"})
+        stub._on_health.assert_not_called()
+        stub._on_check.assert_called_once_with()
+
+
 @unittest.skipUnless(controller is not None, "PySide6 없음")
 class HealthGuardTest(unittest.TestCase):
     @classmethod
@@ -323,6 +356,59 @@ class HealthGuardTest(unittest.TestCase):
 
 
 @unittest.skipUnless(controller is not None, "PySide6 없음")
+class WaitPortClosedTest(unittest.TestCase):
+    """_wait_port_closed: 닫힘 즉시 감지, 타임아웃, 취소 분기."""
+
+    HOST, PORT = "127.0.0.1", 8080
+
+    def test_returns_closed_immediately_without_sleep(self):
+        with mock.patch.object(controller, "_port_open", return_value=False) as po, \
+                mock.patch.object(controller.time, "sleep") as sleep:
+            res = controller._wait_port_closed(self.HOST, self.PORT, 6.0)
+        self.assertEqual(res, "closed")
+        po.assert_called_once()
+        sleep.assert_not_called()
+
+    def test_returns_closed_as_soon_as_port_closes(self):
+        now = [0.0]
+        with mock.patch.object(controller, "_port_open",
+                               side_effect=[True, False]), \
+                mock.patch.object(controller.time, "monotonic",
+                                  side_effect=lambda: now[0]), \
+                mock.patch.object(controller.time, "sleep",
+                                  side_effect=lambda s: now.__setitem__(0, now[0] + s)) as sleep:
+            res = controller._wait_port_closed(self.HOST, self.PORT, 6.0)
+        self.assertEqual(res, "closed")
+        sleep.assert_called_once_with(0.2)  # 6초를 기다리지 않고 한 번만 폴링
+
+    def test_returns_open_after_timeout(self):
+        now = [0.0]
+        with mock.patch.object(controller, "_port_open", return_value=True), \
+                mock.patch.object(controller.time, "monotonic",
+                                  side_effect=lambda: now[0]), \
+                mock.patch.object(controller.time, "sleep",
+                                  side_effect=lambda s: now.__setitem__(0, now[0] + s)):
+            res = controller._wait_port_closed(self.HOST, self.PORT, 0.5, interval=0.2)
+        self.assertEqual(res, "open")
+        self.assertAlmostEqual(now[0], 0.5)
+
+    def test_returns_cancelled_during_wait(self):
+        ev = threading.Event()
+        now = [0.0]
+
+        def _sleep(sec):
+            now[0] += sec
+            ev.set()
+
+        with mock.patch.object(controller, "_port_open", return_value=True), \
+                mock.patch.object(controller.time, "monotonic",
+                                  side_effect=lambda: now[0]), \
+                mock.patch.object(controller.time, "sleep", side_effect=_sleep):
+            res = controller._wait_port_closed(self.HOST, self.PORT, 6.0, ev)
+        self.assertEqual(res, "cancelled")
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
 class StopPayloadTest(unittest.TestCase):
     """_stop_payload: 5상태 + bat→serve 점진 종료 + force 분기."""
 
@@ -340,7 +426,15 @@ class StopPayloadTest(unittest.TestCase):
         self.procs = patch(controller, "_find_server_procs",
                            return_value={"bat": [], "serve": []})
         self.taskkill = patch(controller, "_taskkill", return_value=(True, "ok"))
-        self.sleep = patch(controller.time, "sleep")
+        # 폴링 대기는 가짜 시계로 즉시 흐르게 해 실제 시간을 쓰지 않는다.
+        self._now = [0.0]
+        self.monotonic = patch(controller.time, "monotonic",
+                               side_effect=lambda: self._now[0])
+
+        def _fake_sleep(seconds):
+            self._now[0] += seconds
+
+        self.sleep = patch(controller.time, "sleep", side_effect=_fake_sleep)
         # 기본값은 창 없음(기존 단계 흐름 유지). 창 닫기 케이스는 개별 테스트에서 설정.
         self.close_console = patch(controller, "_close_server_console",
                                    return_value=False)
@@ -392,7 +486,8 @@ class StopPayloadTest(unittest.TestCase):
 
     def test_cancel_during_force(self):
         ev = threading.Event()
-        self.sleep.side_effect = lambda *_: ev.set()  # 대기 중 취소가 들어온 것처럼
+        self.port_open.return_value = True  # 대기 중인 상태에서 취소가 들어오게
+        self.sleep.side_effect = lambda *_: ev.set()
         res = controller._stop_payload(self.HOST, self.PORT, force=True,
                                        pids={"serve": [35]}, cancel_event=ev)
         self.assertEqual(res["status"], "cancelled")
@@ -409,9 +504,18 @@ class StopPayloadTest(unittest.TestCase):
         # 창을 닫고 대기하는 동안 취소 신호가 오면 중단한다.
         ev = threading.Event()
         self.close_console.return_value = True
-        self.sleep.side_effect = lambda *_: ev.set()  # 대기 중 취소가 들어온 것처럼
+        self.port_open.return_value = True  # 대기 중인 상태에서 취소가 들어오게
+        self.sleep.side_effect = lambda *_: ev.set()
         res = controller._stop_payload(self.HOST, self.PORT, cancel_event=ev)
         self.assertEqual(res["status"], "cancelled")
+
+    def test_console_window_close_returns_before_grace_when_closed(self):
+        # 서버가 유예 시간(6초)보다 일찍 꺼지면 남은 시간을 기다리지 않고 바로 반환한다.
+        self.close_console.return_value = True
+        self.port_open.side_effect = [True, False]
+        res = controller._stop_payload(self.HOST, self.PORT)
+        self.assertEqual(res["status"], "stopped")
+        self.assertLess(self._now[0], 6.0)
 
     def test_console_window_close_timeout_falls_back(self):
         # 창을 닫았는데 포트가 살아 있으면 기존 1~2단계로 넘어간다.

@@ -192,6 +192,29 @@ def _port_open(host: str, port: int, timeout: float = 2.0) -> bool:
         return False
 
 
+def _wait_port_closed(host: str, port: int, timeout: float,
+                      cancel_event: threading.Event | None = None,
+                      interval: float = 0.2) -> str:
+    """포트가 닫히는 순간을 감지할 때까지 timeout 동안 짧게 폴링한다.
+
+    고정 sleep으로 유예 시간을 통째로 기다리면 서버가 이미 꺼진 뒤에도
+    GUI가 '실행 중'으로 남는다. 닫힘을 감지하면 즉시 반환해 상태를 바로 반영한다.
+    반환: "closed"(닫힘) / "cancelled"(취소 신호) / "open"(시간 초과).
+    """
+    timeout = max(0.0, float(timeout))
+    deadline = time.monotonic() + timeout
+    probe_timeout = min(0.5, max(0.05, timeout))
+    while True:
+        if cancel_event is not None and cancel_event.is_set():
+            return "cancelled"
+        if not _port_open(host, port, timeout=probe_timeout):
+            return "closed"
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return "open"
+        time.sleep(min(interval, remaining))
+
+
 # -- 서버 콘솔 창 닫기(정상 종료) --------------------------------------------
 # taskkill을 /F 없이 실행하면 Windows가 대상 프로세스에 "창 닫기 메시지"를
 # 보내지만, 콘솔 프로그램(basalt.exe serve)은 받을 창이 없어 아무 효과가 없다.
@@ -808,10 +831,10 @@ def _stop_payload(host: str, port: int, force: bool = False, pids: dict | None =
         for pid in serve_pids:
             ok, msg = _taskkill(pid, force=True, tree=True)
             killed.append({"pid": pid, "ok": ok, "msg": msg[:120]})
-        time.sleep(1.0)
-        if cancelled():
+        wait = _wait_port_closed(host, port, 1.0, cancel_event)
+        if wait == "cancelled":
             return {"status": "cancelled", "detail": "작업이 중단되었습니다."}
-        if not alive():
+        if wait == "closed":
             return {"status": "stopped", "detail": "강제 종료로 서버를 껐습니다.",
                     "pids": pids, "killed": killed, "forced": True}
         return {"status": "busy", "detail": "강제 종료 후에도 포트가 점유되어 있습니다.",
@@ -827,31 +850,32 @@ def _stop_payload(host: str, port: int, force: bool = False, pids: dict | None =
     #    효과가 없다. 창을 닫으면 Windows가 CTRL_CLOSE_EVENT로 종료 기회를
     #    주고(약 5초), 그 안에 꺼지면 정상 종료로 본다.
     if _close_server_console():
-        time.sleep(6.0)  # Windows 콘솔 닫기 유예(약 5초)보다 살짝 길게
-        if cancelled():
+        # Windows 콘솔 닫기 유예(약 5초)보다 살짝 길게 잡되, 포트가 닫히면 즉시 끝낸다.
+        wait = _wait_port_closed(host, port, 6.0, cancel_event)
+        if wait == "cancelled":
             return {"status": "cancelled", "detail": "작업이 중단되었습니다."}
-        if not alive():
+        if wait == "closed":
             return {"status": "stopped", "detail": "서버를 껐습니다(콘솔 창 닫기).",
                     "pids": procs}
         notes.append("콘솔 창을 닫았지만 포트가 아직 살아 있습니다.")
-    # 1) cmd/배치 창 정상 종료(WM_CLOSE → 배치 체인이 함께 정리됨) 후 3초 대기
+    # 1) cmd/배치 창 정상 종료(WM_CLOSE → 배치 체인이 함께 정리됨) 후 최대 3초 대기
     if procs["bat"]:
         for pid in procs["bat"]:
             _taskkill(pid, force=False)
-        time.sleep(3.0)
-        if cancelled():
+        wait = _wait_port_closed(host, port, 3.0, cancel_event)
+        if wait == "cancelled":
             return {"status": "cancelled", "detail": "작업이 중단되었습니다."}
-        if not alive():
+        if wait == "closed":
             return {"status": "stopped", "detail": "서버를 껐습니다(콘솔 창 종료).", "pids": procs}
         notes.append("콘솔 창을 닫았지만 포트가 아직 살아 있습니다.")
-    # 2) supervisor(basalt.exe serve) 정상 종료 시도 후 3초 대기
+    # 2) supervisor(basalt.exe serve) 정상 종료 시도 후 최대 3초 대기
     if procs["serve"]:
         for pid in procs["serve"]:
             _taskkill(pid, force=False)
-        time.sleep(3.0)
-        if cancelled():
+        wait = _wait_port_closed(host, port, 3.0, cancel_event)
+        if wait == "cancelled":
             return {"status": "cancelled", "detail": "작업이 중단되었습니다."}
-        if not alive():
+        if wait == "closed":
             return {"status": "stopped", "detail": "서버를 껐습니다(정상 종료).", "pids": procs}
         notes.append("supervisor 정상 종료에 실패했습니다.")
     # 3) 아직 살아 있으면 강제 종료 여부를 뷰에서 확인받는다
