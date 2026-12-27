@@ -124,6 +124,14 @@ class MissingFieldStateTest(unittest.TestCase):
         self.assertTrue(any("max-running" in d for d in dirty), dirty)
         self.assertEqual(form._gather()["models"][0]["max-running"], 1)
 
+    def test_legacy_kv_pool_false_roundtrips(self):
+        # 예전 kv-pool:false가 'false' 문자열로 바뀌거나 거짓 변경으로 보이면 안 된다.
+        cfg = self._min_cfg()
+        cfg["models"][0]["kv-pool"] = False
+        form = _Form(cfg)
+        self.assertEqual(form._check_dirty(), [])
+        self.assertIs(form._gather()["models"][0]["kv-pool"], False)
+
     def test_recommend_button_change_is_saved(self):
         # 추천/프리셋 버튼으로 넣은 값은 위젯 신호가 없어도 사용자 변경으로 본다.
         form = _Form(self._min_cfg())

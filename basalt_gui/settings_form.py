@@ -54,6 +54,9 @@ def _kv_pool_value(text):
     low = t.lower()
     if low in ("on", "true"):
         return True
+    if low in ("off", "false"):
+        # 0.8.0에서 제거된 예전 값도 bool 그대로 왕복시켜 validate() 안내를 유지한다.
+        return False
     if low == "full":
         return "full"
     if t.lstrip("-").isdigit():
