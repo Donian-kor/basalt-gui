@@ -9,6 +9,7 @@ import json
 import os
 import socket
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -843,6 +844,98 @@ class RunProcessCancelTest(unittest.TestCase):
         ctrl.shutdown()
         self.assertLess(time.monotonic() - t0, 3.0)
         self.assertFalse(ctrl._workers)
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class LoadPayloadModelsTest(unittest.TestCase):
+    """모델/프로필 목록은 설정 파일 폴더가 아니라 BASALT_ROOT 기준이어야 한다."""
+
+    def test_models_listed_from_basalt_root_not_config_folder(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "basalt"
+            (root / "models").mkdir(parents=True)
+            (root / "models" / "m.basalt").write_bytes(b"x")
+            cfg_dir = Path(td) / "elsewhere"
+            cfg_dir.mkdir()
+            cfg_path = cfg_dir / "c.json"
+            cfg_path.write_text(
+                json.dumps({"models": [{"model": "models/m.basalt"}]}),
+                encoding="utf-8")
+            with mock.patch.object(controller.config_io, "BASALT_ROOT", root):
+                payload = controller._load_payload(str(cfg_path))
+        self.assertEqual(payload["models"], ["models/m.basalt"])
+
+    def test_restore_payload_models_listed_from_basalt_root(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "basalt"
+            (root / "models").mkdir(parents=True)
+            (root / "models" / "m.basalt").write_bytes(b"x")
+            cfg_dir = Path(td) / "elsewhere"
+            cfg_dir.mkdir()
+            cfg_path = cfg_dir / "c.json"
+            cfg_path.write_text(
+                json.dumps({"models": [{"model": "models/m.basalt"}]}),
+                encoding="utf-8")
+            with mock.patch.object(controller.config_io, "BASALT_ROOT", root), \
+                    mock.patch.object(controller.config_io, "backups",
+                                      return_value=[]), \
+                    mock.patch.object(controller.config_io, "restore",
+                                      return_value={"models": [{}]}):
+                payload = controller._restore_payload(str(cfg_path), "b.json")
+        self.assertEqual(payload["models"], ["models/m.basalt"])
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class BenchWorkerCleanupTest(unittest.TestCase):
+    """BenchWorker도 다른 워커처럼 finished → deleteLater로 정리돼야 한다."""
+
+    @classmethod
+    def setUpClass(cls):
+        if QApplication.instance() is None:
+            cls._app = QApplication([])
+
+    def test_worker_deleteLater_is_connected(self):
+        from basalt_gui import bench_worker as bw
+
+        class _Proc:
+            stdout = iter(())
+            pid = 4321
+
+            def poll(self):
+                return 0
+
+            def wait(self, *args):
+                return 0
+
+        created = []
+        deleted = []
+        real_worker = controller.BenchWorker
+
+        def factory(*args, **kwargs):
+            w = real_worker(*args, **kwargs)
+            # 실제 객체 삭제는 오프스크린 테스트에서 abort를 낼 수 있어 기록만 한다.
+            w.deleteLater = lambda: deleted.append(True)
+            created.append(w)
+            return w
+
+        ctrl = controller.Controller("dummy.json")
+        with tempfile.TemporaryDirectory() as td:
+            pack = Path(td) / "models" / "m.basalt"
+            pack.parent.mkdir()
+            pack.write_bytes(b"x")
+            with mock.patch.object(controller, "BenchWorker", factory), \
+                    mock.patch.object(controller.config_io, "BASALT_ROOT",
+                                      Path(td)), \
+                    mock.patch.object(bw.subprocess, "Popen",
+                                      lambda *a, **k: _Proc()), \
+                    mock.patch.object(controller.bench, "server_busy_reason",
+                                      lambda *a, **k: None), \
+                    mock.patch.dict(os.environ, {"APPDATA": td}):
+                self.assertTrue(ctrl.run_bench("models/m.basalt"))
+        self.assertTrue(created)
+        created[0].wait(3000)
+        QApplication.processEvents()
+        self.assertEqual(deleted, [True])
 
 
 if __name__ == "__main__":

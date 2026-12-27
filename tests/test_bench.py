@@ -327,6 +327,8 @@ def test_worker_read_error_kills_child(tmp_appdata, monkeypatch):
             raise RuntimeError("boom")
 
     class _Proc:
+        pid = 4321  # taskkill /PID에서 쓰는 실제 Popen 속성
+
         def __init__(self):
             self.stdout = _Stdout()
             self.killed = False
@@ -343,8 +345,12 @@ def test_worker_read_error_kills_child(tmp_appdata, monkeypatch):
             return -1
 
     proc = _Proc()
+    taskkill_calls = []
     monkeypatch.setattr(bench_worker.subprocess, "Popen",
                         lambda *a, **k: proc)
+    # taskkill 실행은 가짜로 기록만 한다(가짜 PID로 실제 taskkill을 치지 않게).
+    monkeypatch.setattr(bench_worker.subprocess, "run",
+                        lambda cmd, **k: taskkill_calls.append(cmd))
     monkeypatch.setattr(bench_worker.bench, "server_busy_reason",
                         lambda *a, **k: None)
     worker = bench_worker.BenchWorker(
@@ -352,10 +358,89 @@ def test_worker_read_error_kills_child(tmp_appdata, monkeypatch):
     failed = []
     worker.failed.connect(failed.append)
     worker.run()
+    # 엔진 자식까지 남기지 않게 트리 종료(taskkill /T /F)를 시도한다.
+    assert taskkill_calls and "/T" in taskkill_calls[0] and "/F" in taskkill_calls[0]
     assert proc.killed and proc.waited
     assert failed and "boom" in failed[0]
     # 오류 직전까지의 출력도 로그 파일로 남는다.
     assert list(bench.logs_dir().glob("bench-*.log"))
+
+
+def test_kill_process_tree_prefers_taskkill(monkeypatch):
+    """취소 시 basalt-bench뿐 아니라 엔진 자식까지 taskkill /T /F로 종료한다."""
+    pytest.importorskip("PySide6")
+    from basalt_gui import bench_worker
+
+    calls = []
+
+    class _Proc:
+        pid = 4321
+        killed = False
+
+        def poll(self):
+            # taskkill이 끝난 뒤에는 종료된 것으로 본다 → 폴백 kill 미호출.
+            return 0 if calls else None
+
+        def kill(self):
+            self.killed = True
+
+    proc = _Proc()
+
+    class _FakeResult:
+        returncode = 0
+
+    monkeypatch.setattr(bench_worker.os, "name", "nt")
+    monkeypatch.setattr(bench_worker.subprocess, "run",
+                        lambda cmd, **k: calls.append(cmd) or _FakeResult())
+    bench_worker._kill_process_tree(proc)
+    assert calls, "taskkill이 호출돼야 한다"
+    assert calls[0][:3] == ["taskkill", "/PID", "4321"]
+    assert "/T" in calls[0] and "/F" in calls[0]
+    assert not proc.killed
+
+
+def test_kill_process_tree_falls_back_to_kill(monkeypatch):
+    """taskkill을 못 쓰면(오류·타임아웃) proc.kill()로 직접 종료한다."""
+    pytest.importorskip("PySide6")
+    from basalt_gui import bench_worker
+
+    class _Proc:
+        pid = 1
+        killed = False
+
+        def poll(self):
+            return None  # 항상 살아 있음
+
+        def kill(self):
+            self.killed = True
+
+    proc = _Proc()
+
+    def boom(cmd, **kwargs):
+        raise OSError("taskkill unavailable")
+
+    monkeypatch.setattr(bench_worker.os, "name", "nt")
+    monkeypatch.setattr(bench_worker.subprocess, "run", boom)
+    bench_worker._kill_process_tree(proc)
+    assert proc.killed
+
+
+def test_kill_process_tree_skips_dead_process():
+    pytest.importorskip("PySide6")
+    from basalt_gui import bench_worker
+
+    class _Proc:
+        killed = False
+
+        def poll(self):
+            return 0  # 이미 종료됨
+
+        def kill(self):
+            self.killed = True
+
+    proc = _Proc()
+    bench_worker._kill_process_tree(proc)
+    assert not proc.killed
 
 
 def test_delete_history_entry_removes_log_file(tmp_path, monkeypatch):

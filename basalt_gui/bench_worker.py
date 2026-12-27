@@ -6,11 +6,35 @@ basalt-bench를 서브프로세스로 돌려 출력을 한 줄씩 Signal로 보�
 
 from __future__ import annotations
 
+import os
 import subprocess
 
 from PySide6.QtCore import QThread, Signal
 
 from . import bench, config_io
+
+
+def _kill_process_tree(proc: subprocess.Popen) -> None:
+    """프로세스와 그 자식 프로세스를 함께 종료한다(예외를 던지지 않는다).
+
+    Windows의 proc.kill()은 basalt-bench 본체만 죽이고 엔진 자식을 고아로 남길 수
+    있어 GPU/VRAM을 계속 점유한다. 서버 끄기(controller._taskkill)와 같은 기준으로
+    taskkill /T /F를 먼저 쓰고, 실패 시에만 proc.kill()로 직접 종료한다.
+    """
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        cmd = ["taskkill", "/PID", str(proc.pid), "/T", "/F"]
+        try:
+            subprocess.run(cmd, capture_output=True, timeout=10,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        except (OSError, subprocess.TimeoutExpired):
+            pass  # taskkill 실패 시 아래 proc.kill()로 직접 종료한다
+    if proc.poll() is None:
+        try:
+            proc.kill()
+        except OSError:
+            pass
 
 
 class BenchWorker(QThread):
@@ -37,14 +61,11 @@ class BenchWorker(QThread):
         self._cancelled = False
 
     def cancel(self):
-        """실행 중인 벤치를 중단시킨다(프로세스가 있으면 죽인다)."""
+        """실행 중인 벤치를 중단시킨다(프로세스 트리째 죽인다)."""
         self._cancelled = True
         proc = self._proc
         if proc is not None and proc.poll() is None:
-            try:
-                proc.kill()
-            except OSError:
-                pass
+            _kill_process_tree(proc)
 
     def run(self):
         # 0) 서버가 떠 있으면 GPU를 혼자 쓸 수 없으므로 실행 전에 막는다.
@@ -74,7 +95,7 @@ class BenchWorker(QThread):
         if self._cancelled:
             # 헬스 확인/Popen 사이에 취소를 받았으면 바로 죽인다(자연 종료까지 기다리지 않는다).
             try:
-                self._proc.kill()
+                _kill_process_tree(self._proc)
                 self._proc.wait()
             except OSError as e:
                 self.line.emit(f"[안내] 취소 프로세스 정리 실패: {e}")
@@ -92,7 +113,7 @@ class BenchWorker(QThread):
             # 읽기 루프 예외로 워커가 빠져도 자식이 GPU를 계속 물고 있지 않게 정리한다.
             try:
                 if self._proc.poll() is None:
-                    self._proc.kill()
+                    _kill_process_tree(self._proc)
                     self._proc.wait()
             except OSError as kill_err:
                 self.line.emit(f"[안내] 오류 프로세스 정리 실패: {kill_err}")

@@ -67,13 +67,13 @@ def _load_payload(path: str) -> dict:
     """설정을 읽고 BOM 여부·백업 목록·모델/프로필 목록을 묶어 돌려준다."""
     cfg, had_bom = config_io.load(path)
     backups = [str(p) for p in config_io.backups(path)]
-    root = Path(path).parent
+    # 모델/프로필 상대경로는 Basalt 설치 폴더 기준이다(validate·bench와 동일).
     try:
-        models = config_io.list_models(root)
+        models = config_io.list_models(config_io.BASALT_ROOT)
     except Exception:  # noqa: BLE001 - 모델 목록 실패는 로드 실패로 보지 않는다
         models = []
     try:
-        profiles = config_io.list_profiles(root)
+        profiles = config_io.list_profiles(config_io.BASALT_ROOT)
     except Exception:  # noqa: BLE001 - 프로필 목록 실패는 로드 실패로 보지 않는다
         profiles = []
     return {"cfg": cfg, "bom": had_bom, "backups": backups,
@@ -90,13 +90,13 @@ def _restore_payload(path: str, backup: str) -> dict:
     """백업으로 되돌리고 loaded와 같은 dict를 돌려준다(현재 파일은 BOM 없이 저장됨)."""
     cfg = config_io.restore(path, backup)
     backups = [str(p) for p in config_io.backups(path)]
-    root = Path(path).parent
+    # 모델/프로필 상대경로는 Basalt 설치 폴더 기준이다(validate·bench와 동일).
     try:
-        models = config_io.list_models(root)
+        models = config_io.list_models(config_io.BASALT_ROOT)
     except Exception:  # noqa: BLE001 - 모델 목록 실패는 되돌리기 실패로 보지 않는다
         models = []
     try:
-        profiles = config_io.list_profiles(root)
+        profiles = config_io.list_profiles(config_io.BASALT_ROOT)
     except Exception:  # noqa: BLE001 - 프로필 목록 실패는 되돌리기 실패로 보지 않는다
         profiles = []
     return {"cfg": cfg, "bom": False, "backups": backups,
@@ -1459,6 +1459,8 @@ class Controller(QObject):
         self._bench_worker.result.connect(self._on_bench_result)
         self._bench_worker.failed.connect(self._on_bench_failed)
         self._bench_worker.finished.connect(self._on_bench_finished)
+        # 다른 워커(Worker/SseWorker)와 같이 끝나면 Qt 객체를 정리한다(누수 방지).
+        self._bench_worker.finished.connect(self._bench_worker.deleteLater)
         self._bench_worker.start()
         return True
 
