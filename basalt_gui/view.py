@@ -762,10 +762,10 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         return lines
 
     def _on_save(self):
-        if self._busy_ui and (self._close_after_save or self._pending_after_save):
-            # 닫기/서버 시작으로 이어지는 저장을 두 번 실행하지 않는다.
-            # 기존 저장의 완료·실패 신호가 플래그를 관리하도록 그대로 둔다.
-            self.statusBar().showMessage("저장이 끝나기를 기다리고 있습니다…", 3000)
+        if self._busy_ui:
+            # Ctrl+S 단축키로도 진입할 수 있으므로 작업 중엔 항상 막는다.
+            # 닫기/서버 시작으로 이어지는 저장의 완료·실패 신호는 플래그가 관리한다.
+            self.statusBar().showMessage("작업이 끝나기를 기다리고 있습니다…", 3000)
             return
         if not self.load_ok:
             self._pending_after_save = None  # 저장 불가 → 저장 후 시작 체인도 중단

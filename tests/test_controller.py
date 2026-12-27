@@ -752,6 +752,22 @@ class SseWorkerStopTest(unittest.TestCase):
         sock.close.assert_called_once()
 
 
+@unittest.skipUnless(controller is not None and view_module is not None,
+                     "PySide6 없음")
+class SaveGuardViewTest(unittest.TestCase):
+    """작업 중에는 Ctrl+S로도 저장 확인창을 다시 띄우지 않는다."""
+
+    def test_busy_save_is_blocked(self):
+        stub = mock.MagicMock()
+        stub._busy_ui = True
+        stub._close_after_save = False
+        stub._pending_after_save = None
+        view_module.MainWindow._on_save(stub)
+        stub._gather.assert_not_called()
+        stub.ctrl.save.assert_not_called()
+        stub.statusBar.return_value.showMessage.assert_called_once()
+
+
 @unittest.skipUnless(controller is not None, "PySide6 없음")
 class RunProcessCancelTest(unittest.TestCase):
     """긴 서브프로세스 작업도 종료 시 취소되어 GUI 종료를 막지 않는다."""
