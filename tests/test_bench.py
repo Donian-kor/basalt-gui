@@ -307,6 +307,47 @@ def test_load_history_normalizes_non_numeric_row_values(tmp_appdata):
     assert rows[1] == {"tps": None, "accept": 1, "draft": None}
 
 
+def test_worker_read_error_kills_child(tmp_appdata, monkeypatch):
+    pytest.importorskip("PySide6")
+    from basalt_gui import bench_worker
+
+    class _Stdout:
+        def __iter__(self):
+            yield "| pp16384 | 7260 | - | - |\n"
+            raise RuntimeError("boom")
+
+    class _Proc:
+        def __init__(self):
+            self.stdout = _Stdout()
+            self.killed = False
+            self.waited = False
+
+        def poll(self):
+            return None
+
+        def kill(self):
+            self.killed = True
+
+        def wait(self, *args):
+            self.waited = True
+            return -1
+
+    proc = _Proc()
+    monkeypatch.setattr(bench_worker.subprocess, "Popen",
+                        lambda *a, **k: proc)
+    monkeypatch.setattr(bench_worker.bench, "server_busy_reason",
+                        lambda *a, **k: None)
+    worker = bench_worker.BenchWorker(
+        ["basalt-bench"], "m.basalt", False, "", "127.0.0.1", 8080)
+    failed = []
+    worker.failed.connect(failed.append)
+    worker.run()
+    assert proc.killed and proc.waited
+    assert failed and "boom" in failed[0]
+    # 오류 직전까지의 출력도 로그 파일로 남는다.
+    assert list(bench.logs_dir().glob("bench-*.log"))
+
+
 def test_delete_history_entry_removes_log_file(tmp_path, monkeypatch):
     monkeypatch.setenv("APPDATA", str(tmp_path))
     log = bench.logs_dir() / "bench-x.log"

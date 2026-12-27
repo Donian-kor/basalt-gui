@@ -89,6 +89,17 @@ class BenchWorker(QThread):
                     break
             code = self._proc.wait()
         except Exception as e:  # noqa: BLE001 - 워커 예외로 UI가 죽지 않게
+            # 읽기 루프 예외로 워커가 빠져도 자식이 GPU를 계속 물고 있지 않게 정리한다.
+            try:
+                if self._proc.poll() is None:
+                    self._proc.kill()
+                    self._proc.wait()
+            except OSError as kill_err:
+                self.line.emit(f"[안내] 오류 프로세스 정리 실패: {kill_err}")
+            try:
+                bench.save_log("\n".join(lines))
+            except OSError as log_err:
+                self.line.emit(f"[안내] 오류 로그 저장 실패: {log_err}")
             self.failed.emit(f"벤치마크 도중 오류: {e}")
             return
         elapsed = bench.stamp() - started
