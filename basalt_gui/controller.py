@@ -763,12 +763,12 @@ def _run_process(cmd: list[str], cwd: str, timeout: float,
     """서브프로세스를 실행한다. cancel_event가 오면 즉시 죽이고 RuntimeError를 낸다."""
     if cancel_event is None:
         return subprocess.run(
-            cmd, cwd=cwd, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=timeout,
+            cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
+            text=True, encoding="utf-8", errors="replace", timeout=timeout,
             creationflags=creationflags)
     proc = subprocess.Popen(
-        cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, encoding="utf-8", errors="replace",
+        cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
         creationflags=creationflags)
     deadline = time.monotonic() + timeout
     try:

@@ -357,29 +357,56 @@ def logs_dir() -> Path:
     return d
 
 
-def load_history() -> list[dict]:
-    """저장된 이력을 읽는다(없거나 깨졌으면 빈 목록)."""
+def _normalize_history_row(row: dict) -> dict:
+    """표 포맷터가 숫자를 `:.1f` 등으로 찍다 깨지지 않게 숫자 필드를 보정한다."""
+    row = dict(row)
+    for key in ("tps", "accept", "draft"):
+        v = row.get(key)
+        if key in row and (isinstance(v, bool) or not isinstance(v, (int, float))):
+            row[key] = None
+    return row
+
+
+def _load_history_data() -> tuple[list[dict], str | None]:
+    """이력을 읽어 (목록, 읽기 실패 사유)를 돌려준다.
+
+    파일이 없거나 JSON이 깨진 것은 빈 목록으로 본다. 그 밖의 OSError
+    (잠금·권한 등)는 사유를 함께 돌려줘 호출자가 기존 이력을 덮어쓰지 않게 한다.
+    """
     p = history_path()
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return []
+        raw = p.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return [], None
+    except OSError as e:
+        return [], f"{type(e).__name__}: {e}"
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return [], None
     if not isinstance(data, list):
-        return []
+        return [], None
     out = []
     for x in data:
         if not isinstance(x, dict):
             continue
-        # 손상 파일에서도 포맷터가 AttributeError를 내지 않게 내부 구조를 보정한다.
+        # 손상 파일에서도 포맷터가 AttributeError/ValueError를 내지 않게 내부 구조를 보정한다.
         rows = x.get("rows")
         if not isinstance(rows, list):
             x = {**x, "rows": []}
         else:
-            x = {**x, "rows": [r for r in rows if isinstance(r, dict)]}
+            x = {**x, "rows": [_normalize_history_row(r) for r in rows
+                               if isinstance(r, dict)]}
         if not isinstance(x.get("quality"), dict):
             x = {**x, "quality": {}}
         out.append(x)
-    return out
+    return out, None
+
+
+def load_history() -> list[dict]:
+    """저장된 이력을 읽는다(없거나 깨졌으면 빈 목록)."""
+    history, _error = _load_history_data()
+    return history
 
 
 def history_with_logs(history: list[dict]) -> list[dict]:
@@ -397,7 +424,12 @@ def history_with_logs(history: list[dict]) -> list[dict]:
 
 def append_history(entry: dict, limit: int = HISTORY_LIMIT) -> list[dict]:
     """이력 앞에 새 기록을 넣고 상한만 남겨 저장한다(최신이 0번)."""
-    history = [entry] + load_history()
+    existing, error = _load_history_data()
+    if error is not None:
+        # 일시적 읽기 실패를 '이력 없음'으로 오해해 기존 이력을 통째로 덮지 않는다.
+        raise OSError(
+            f"벤치 이력 파일을 읽을 수 없어 저장을 중단했습니다({error})")
+    history = [entry] + existing
     history = history[:max(1, int(limit))]
     _write_history(history)
     return history

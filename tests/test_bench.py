@@ -276,6 +276,37 @@ def test_load_history_normalizes_corrupt_entries(tmp_appdata):
     assert history[1]["quality"] == {"kld": 1}
 
 
+def test_append_history_aborts_when_unreadable(tmp_appdata, monkeypatch):
+    # 읽기 실패를 '이력 없음'으로 오해해 기존 이력을 덮어쓰지 않는다.
+    old = _entry("old.basalt", 100.0, "2026-12-13T10:00:00")
+    bench.append_history(old)
+    real_read = bench.Path.read_text
+
+    def locked(self, *args, **kwargs):
+        if self == bench.history_path():
+            raise PermissionError("locked")
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(bench.Path, "read_text", locked)
+    with pytest.raises(OSError):
+        bench.append_history(
+            _entry("new.basalt", 101.0, "2026-12-13T11:00:00"))
+    monkeypatch.setattr(bench.Path, "read_text", real_read)
+    assert [e["model"] for e in bench.load_history()] == ["old.basalt"]
+
+
+def test_load_history_normalizes_non_numeric_row_values(tmp_appdata):
+    bench.history_path().write_text(json.dumps([
+        {"ts": "t1", "rows": [
+            {"tps": "abc", "accept": "x", "draft": 2.5},
+            {"tps": True, "accept": 1, "draft": None},
+        ]},
+    ]), encoding="utf-8")
+    rows = bench.load_history()[0]["rows"]
+    assert rows[0] == {"tps": None, "accept": None, "draft": 2.5}
+    assert rows[1] == {"tps": None, "accept": 1, "draft": None}
+
+
 def test_delete_history_entry_removes_log_file(tmp_path, monkeypatch):
     monkeypatch.setenv("APPDATA", str(tmp_path))
     log = bench.logs_dir() / "bench-x.log"
