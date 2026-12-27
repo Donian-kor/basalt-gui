@@ -468,6 +468,7 @@ class StopPayloadTest(unittest.TestCase):
         self.assertTrue(res["notes"])
 
     def test_force_success(self):
+        self.procs.return_value = {"bat": [], "serve": [33]}
         res = controller._stop_payload(self.HOST, self.PORT, force=True,
                                        pids={"serve": [33]})
         self.assertEqual(res["status"], "stopped")
@@ -475,18 +476,37 @@ class StopPayloadTest(unittest.TestCase):
         self.taskkill.assert_called_once_with(33, force=True, tree=True)
 
     def test_force_busy_when_port_still_open(self):
+        self.procs.return_value = {"bat": [], "serve": [33]}
         self.port_open.return_value = True
         res = controller._stop_payload(self.HOST, self.PORT, force=True,
                                        pids={"serve": [33]})
         self.assertEqual(res["status"], "busy")
 
     def test_force_skips_non_numeric_pids(self):
+        self.procs.return_value = {"bat": [], "serve": [34]}
         controller._stop_payload(self.HOST, self.PORT, force=True,
                                  pids={"serve": ["abc", 34]})
         self.taskkill.assert_called_once_with(34, force=True, tree=True)
 
+    def test_force_skips_reused_pid(self):
+        # 확인창을 열어 둔 사이 사라진 PID(재사용 가능)는 강제 종료하지 않는다.
+        self.procs.return_value = {"bat": [], "serve": []}
+        self.port_open.return_value = True
+        res = controller._stop_payload(self.HOST, self.PORT, force=True,
+                                       pids={"serve": [33]})
+        self.assertEqual(res["status"], "busy")
+        self.taskkill.assert_not_called()
+
+    def test_health_down_but_process_alive_not_already(self):
+        self.health.return_value = "down"
+        self.procs.return_value = {"bat": [], "serve": [44]}
+        res = controller._stop_payload(self.HOST, self.PORT)
+        self.assertEqual(res["status"], "stopped")
+        self.taskkill.assert_called_once_with(44, force=False)
+
     def test_cancel_during_force(self):
         ev = threading.Event()
+        self.procs.return_value = {"bat": [], "serve": [35]}
         self.port_open.return_value = True  # 대기 중인 상태에서 취소가 들어오게
         self.sleep.side_effect = lambda *_: ev.set()
         res = controller._stop_payload(self.HOST, self.PORT, force=True,

@@ -895,17 +895,24 @@ def _stop_payload(host: str, port: int, force: bool = False, pids: dict | None =
     if cancelled():
         return {"status": "cancelled", "detail": "작업이 중단되었습니다."}
     state = config_io.health(host, port, timeout=3.0)
-    if state == "down":
+    procs = _find_server_procs()
+    if state == "down" and not procs["bat"] and not procs["serve"]:
+        # 헬스가 꺼져 있어도 basalt 프로세스가 살아 있으면(포트 어긋남 등)
+        # '이미 꺼짐'으로 끝내지 않고 아래 종료 절차를 계속한다.
         return {"status": "already", "state": state, "detail": "서버가 이미 꺼져 있습니다."}
 
     if force and pids:
         # 정상 종료를 이미 시도해 본 뒤 확인받은 상태 → supervisor에 /T /F 한 번만.
+        # 확인창을 오래 열어 둔 사이 PID가 바뀌었을 수 있으니 현재 basalt 서버 PID만 죽인다.
+        live_serve = set(procs["serve"])
         serve_pids = []
         for x in (pids.get("serve") or []):
             try:
-                serve_pids.append(int(x))
+                pid = int(x)
             except (TypeError, ValueError):
                 continue
+            if pid in live_serve:
+                serve_pids.append(pid)
         killed = []
         for pid in serve_pids:
             ok, msg = _taskkill(pid, force=True, tree=True)
@@ -919,7 +926,6 @@ def _stop_payload(host: str, port: int, force: bool = False, pids: dict | None =
         return {"status": "busy", "detail": "강제 종료 후에도 포트가 점유되어 있습니다.",
                 "pids": pids, "killed": killed}
 
-    procs = _find_server_procs()
     notes: list[str] = []
     if not procs["bat"] and not procs["serve"]:
         notes.append("명령줄에서 basalt 서버 프로세스를 찾지 못했습니다"
