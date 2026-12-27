@@ -113,5 +113,46 @@ class SlotState09Test(unittest.TestCase):
         self.assertEqual(status_panel.StatusPanelMixin._SLOT_STATE_KO.get("preempted"), "선점됨")
 
 
+class ConnectionStatusTest(unittest.TestCase):
+    """스트림 상태 라벨이 실제 수신 여부와 맞게 유지되는지 확인한다."""
+
+    def _panel(self):
+        from unittest import mock
+
+        panel = mock.MagicMock()
+        panel._status_host_port.return_value = ("127.0.0.1", 8080)
+        panel.api_key_edit.text.return_value = ""
+        return panel
+
+    def test_start_streams_does_not_force_live_status(self):
+        # 워커가 이미 살아 있어도(재연결 대기 중) '수신 중'으로 덮어쓰지 않는다.
+        panel = self._panel()
+        panel.ctrl.state_stream.return_value = False
+        status_panel.StatusPanelMixin.start_streams(panel)
+        panel._set_connection_status.assert_not_called()
+        panel.ctrl.state_stream.assert_called_once_with("127.0.0.1", 8080, "")
+        panel.ctrl.log_stream.assert_called_once_with("127.0.0.1", 8080, "")
+
+    def test_unloaded_does_not_force_live_status(self):
+        panel = self._panel()
+        status_panel.StatusPanelMixin._on_unloaded(
+            panel, {"code": 200, "body": "ok"})
+        panel._set_connection_status.assert_not_called()
+
+    def test_stream_ended_is_down(self):
+        panel = self._panel()
+        panel.conn_label = None
+        status_panel.StatusPanelMixin._on_stream_status(panel, "연결 종료")
+        panel._set_connection_status.assert_called_once_with(
+            "연결: 연결 종료", "down")
+
+    def test_stream_live_is_ok(self):
+        panel = self._panel()
+        panel.conn_label = None
+        status_panel.StatusPanelMixin._on_stream_status(panel, "연결됨")
+        panel._set_connection_status.assert_called_once_with(
+            "연결: 연결됨", "ok")
+
+
 if __name__ == "__main__":
     unittest.main()

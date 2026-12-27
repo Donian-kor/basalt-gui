@@ -435,8 +435,9 @@ class StatusPanelMixin:
         """스트림 수신을 시작한다(최초 로드 후 호출)."""
         host, port = self._status_host_port()
         key = self.api_key_edit.text().strip()
-        if not self.ctrl.state_stream(host, port, key):
-            self._set_connection_status("연결: 수신 중", "ok")
+        # 워커 개체가 살아 있어도 실제 수신 중이 아닐 수 있으므로(재연결 대기 등)
+        # 여기서 '수신 중'으로 덮어쓰지 않는다. 실제 수신/오류는 stream_status가 알린다.
+        self.ctrl.state_stream(host, port, key)
         self.ctrl.log_stream(host, port, key)
 
     def _on_unload(self):
@@ -455,7 +456,6 @@ class StatusPanelMixin:
             self.statusBar().showMessage(
                 f"언로드 요청 완료(HTTP {code})" if code == 200
                 else f"언로드 응답: {payload.get('body') or payload}", 8000)
-        self._set_connection_status("연결: 수신 중", "ok")
 
     def _on_cache_clear(self):
         """캐시 비우기 버튼(설정 탭): 대화 캐시를 비운다(0.8.0 POST /v1/cache/clear)."""
@@ -496,7 +496,7 @@ class StatusPanelMixin:
         if "API 키 필요" in text or text.startswith("인증 오류 401"):
             self.api_key_edit.setVisible(True)
             self.api_key_edit.setFocus()
-        is_down = any(word in text for word in ("오류", "끊", "실패", "중단"))
+        is_down = any(word in text for word in ("오류", "끊", "실패", "중단", "종료"))
         is_live = "수신" in text or "연결됨" in text
         state = "down" if is_down else ("ok" if is_live else "checking")
         self._set_connection_status(f"연결: {text}", state)
