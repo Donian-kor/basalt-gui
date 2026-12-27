@@ -538,21 +538,32 @@ def _process_sse_frames(sock, stop_event: threading.Event,
 
 
 def _sse_frames(host: str, port: int, path: str, api_key: str,
-                stop_event: threading.Event, on_status):
+                stop_event: threading.Event, on_status, on_socket=None):
     """SSE 연결에서 (event 이름, JSON data) 프레임을 차례로 넘겨준다(제너레이터).
 
     소켓 타임아웃은 '아직 데이터 없음'으로 처리해 유휴 로그 스트림도 유지한다.
     프레임이 오기 전 끊긴 연결만 실패로 세어 지수 백오프로 재연결하며,
-    인증 오류(401/403)는 재시도하지 않는다.
+    인증 오류(401/403)는 재시도하지 않는다. 한 번이라도 연결(200)된 적이 있으면
+    서버가 잠시 꺼져 있어도 재시도 횟수 상한 없이 다시 연결을 시도한다.
+    on_socket이 주어지면 현재 소켓을 넘겨준다(정지 시 다른 스레드가 닫을 수 있게).
     """
     delay = 1.0
     failures = 0
+    ever_connected = False
     port = int(port)
+
+    def _fail_text(prefix: str) -> str:
+        if ever_connected:
+            return f"{prefix} (재시도 {failures}회)"
+        return f"{prefix} ({failures}/{SSE_MAX_RETRIES})"
+
     while not stop_event.is_set():
         received = False
         sock = None
         try:
             sock = socket.create_connection((host, port), timeout=5.0)
+            if on_socket is not None:
+                on_socket(sock)
             _send_sse_request(sock, host, port, path, api_key)
             sock.settimeout(SSE_READ_TIMEOUT)
             header_bytes, raw = _receive_http_header(sock, stop_event)
@@ -560,7 +571,7 @@ def _sse_frames(host: str, port: int, path: str, api_key: str,
                 return
             if not header_bytes:
                 failures += 1
-                on_status(f"연결 실패(OSError) {failures}/{SSE_MAX_RETRIES}")
+                on_status(_fail_text("연결 실패(OSError)"))
             else:
                 code, _reason = _parse_http_response_header(header_bytes)
                 if code in (401, 403):
@@ -568,8 +579,9 @@ def _sse_frames(host: str, port: int, path: str, api_key: str,
                     return
                 if code != 200:
                     failures += 1
-                    on_status(f"HTTP 오류 {code} ({failures}/{SSE_MAX_RETRIES})")
+                    on_status(_fail_text(f"HTTP 오류 {code}"))
                 else:
+                    ever_connected = True
                     on_status("연결됨")
                     header = header_bytes.decode("utf-8", "replace").lower()
                     chunked = "chunked" in header
@@ -585,9 +597,13 @@ def _sse_frames(host: str, port: int, path: str, api_key: str,
                         failures += 1
                     on_status("끊김 — 재연결 대기")
         except (OSError, ValueError) as e:
+            if stop_event.is_set():
+                return
             failures += 1
-            on_status(f"연결 실패({type(e).__name__}) {failures}/{SSE_MAX_RETRIES}")
+            on_status(_fail_text(f"연결 실패({type(e).__name__})"))
         finally:
+            if on_socket is not None:
+                on_socket(None)
             if sock is not None:
                 try:
                     sock.close()
@@ -595,7 +611,7 @@ def _sse_frames(host: str, port: int, path: str, api_key: str,
                     pass
         if stop_event.is_set():
             return
-        if failures >= SSE_MAX_RETRIES:
+        if failures >= SSE_MAX_RETRIES and not ever_connected:
             on_status(f"재연결 {SSE_MAX_RETRIES}회 실패 — 중단")
             return
         waited = 0.0
@@ -619,16 +635,42 @@ class SseWorker(QThread):
         self._port = int(port)
         self._api_key = str(api_key or "")
         self._stop = threading.Event()
+        self._sock_lock = threading.Lock()
+        self._sock = None
+
+    @staticmethod
+    def _shutdown_socket(sock):
+        """블록 중인 recv를 깨우도록 소켓을 닫는다(이미 닫혔으면 무시)."""
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        try:
+            sock.close()
+        except OSError:
+            pass
+
+    def _register_sock(self, sock):
+        """현재 사용 중인 소켓을 기억한다(정지가 이미 요청됐으면 곧바로 닫는다)."""
+        with self._sock_lock:
+            self._sock = sock
+            closing = sock is not None and self._stop.is_set()
+        if closing:
+            self._shutdown_socket(sock)
 
     def stop(self):
-        """읽기 루프를 멈추도록 신호를 준다(읽기 타임아웃 내에 반응한다)."""
+        """읽기 루프를 멈추고 사용 중인 소켓을 닫아 즉시 깨운다."""
         self._stop.set()
+        with self._sock_lock:
+            sock = self._sock
+        if sock is not None:
+            self._shutdown_socket(sock)
 
     def run(self):
         try:
             for event, data in _sse_frames(
                     self._host, self._port, self._path, self._api_key,
-                    self._stop, self.status.emit):
+                    self._stop, self.status.emit, self._register_sock):
                 if self._stop.is_set():
                     break
                 self.frame.emit((event, data))

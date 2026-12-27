@@ -680,5 +680,76 @@ class VersionLogHelpersTest(unittest.TestCase):
                         .startswith("--:--:--"))
 
 
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class SseRetryTest(unittest.TestCase):
+    """_sse_frames: 미연결은 횟수 제한 중단, 한 번 연결됐으면 상한 없이 재시도."""
+
+    def test_gives_up_when_never_connected(self):
+        stop = threading.Event()
+        statuses = []
+        with mock.patch.object(controller.socket, "create_connection",
+                               side_effect=OSError("refused")), \
+                mock.patch.object(controller.time, "sleep", return_value=None):
+            list(controller._sse_frames(
+                "127.0.0.1", 1, "/x", "", stop, statuses.append))
+        self.assertEqual(
+            sum("연결 실패" in s for s in statuses),
+            controller.SSE_MAX_RETRIES)
+        self.assertTrue(any("중단" in s for s in statuses))
+
+    def test_keeps_retrying_after_connection_drops(self):
+        stop = threading.Event()
+        statuses = []
+        created = {"n": 0}
+
+        def _connect(addr, timeout=None):
+            created["n"] += 1
+            if created["n"] == 1:
+                return mock.MagicMock()
+            if created["n"] > controller.SSE_MAX_RETRIES + 3:
+                stop.set()
+            raise OSError("refused")
+
+        def _frames(sock, stop_event, chunked, raw):
+            yield "state", {"a": 1}
+
+        with mock.patch.object(controller.socket, "create_connection",
+                               side_effect=_connect), \
+                mock.patch.object(controller, "_send_sse_request"), \
+                mock.patch.object(controller, "_receive_http_header",
+                                  return_value=(b"HTTP/1.0 200 OK\r\n\r\n",
+                                                bytearray())), \
+                mock.patch.object(controller, "_process_sse_frames",
+                                  side_effect=_frames), \
+                mock.patch.object(controller.time, "sleep", return_value=None):
+            frames = list(controller._sse_frames(
+                "127.0.0.1", 1, "/x", "", stop, statuses.append))
+        self.assertEqual(frames, [("state", {"a": 1})])
+        self.assertGreater(created["n"], controller.SSE_MAX_RETRIES)
+        self.assertFalse(any("중단" in s for s in statuses))
+        self.assertTrue(any("재시도" in s for s in statuses))
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class SseWorkerStopTest(unittest.TestCase):
+    """SseWorker.stop: 사용 중인 소켓을 닫아 블록 중인 읽기를 즉시 깨운다."""
+
+    def test_stop_shuts_down_active_socket(self):
+        w = controller.SseWorker("/x", "127.0.0.1", 8080)
+        sock = mock.MagicMock()
+        w._register_sock(sock)
+        w.stop()
+        sock.shutdown.assert_called_once_with(socket.SHUT_RDWR)
+        sock.close.assert_called_once()
+
+    def test_register_after_stop_closes_immediately(self):
+        w = controller.SseWorker("/x", "127.0.0.1", 8080)
+        w.stop()
+        sock = mock.MagicMock()
+        w._register_sock(sock)
+        sock.shutdown.assert_called_once_with(socket.SHUT_RDWR)
+        sock.close.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
