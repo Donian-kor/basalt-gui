@@ -260,6 +260,9 @@ class BenchPanelMixin:
         col.addWidget(log_box, 2)
 
         self._refresh_bench_history()
+        if self.bench_history_combo.count():
+            # 첫 항목을 실제로 골라 지난 측정을 바로 보여준다(표·로그·콤보 일치).
+            self.bench_history_combo.setCurrentIndex(0)
         return page
 
     # -- 벤치마크 탭: 상태/동작 ---------------------------------------------
@@ -407,10 +410,13 @@ class BenchPanelMixin:
 
     def _on_bench_line(self, line: str):
         # 블록 수 상한(setMaximumBlockCount)이 오래된 줄을 자동 버려
-        # 창이 무한히 커지는 것을 막는다.
-        self.bench_log.appendPlainText(line)
+        # 창이 무한히 커지는 것을 막는다. 사용자가 위로 스크롤해 읽는 중이면
+        # 맨 아래로 끌어내리지 않고 보던 위치를 유지한다.
         bar = self.bench_log.verticalScrollBar()
-        bar.setValue(bar.maximum())
+        at_bottom = bar.value() >= bar.maximum() - 4
+        self.bench_log.appendPlainText(line)
+        if at_bottom:
+            bar.setValue(bar.maximum())
 
     def _on_bench_result(self, entry: dict):
         self.bench_run_btn.setEnabled(True)
@@ -539,9 +545,13 @@ class BenchPanelMixin:
         self.bench_history_combo.clear()
         for entry in history:
             self.bench_history_combo.addItem(bench.format_entry_label(entry), entry)
-        self.bench_history_combo.blockSignals(False)
         if select_latest and history:
             self.bench_history_combo.setCurrentIndex(0)
+        else:
+            # 시그널을 막은 채 채우면 0번이 묵시적으로 선택되어, 나중에 0번을
+            # 다시 골라도(또는 삭제 후 0번을 골라도) 변경 신호가 오지 않는다.
+            self.bench_history_combo.setCurrentIndex(-1)
+        self.bench_history_combo.blockSignals(False)
 
     def _on_bench_history_changed(self, index: int):
         if index < 0:

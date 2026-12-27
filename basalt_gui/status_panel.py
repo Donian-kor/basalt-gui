@@ -871,13 +871,21 @@ class StatusPanelMixin:
                 else:
                     item.setText(text)
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                if c == 1 and state_ko in state_style:
-                    fg, bg = state_style[state_ko]
-                    item.setForeground(QBrush(QColor(fg)))
-                    item.setBackground(QBrush(QColor(bg)))
-                    font = item.font()
-                    font.setBold(True)
-                    item.setFont(font)
+                if c == 1:
+                    if state_ko in state_style:
+                        fg, bg = state_style[state_ko]
+                        item.setForeground(QBrush(QColor(fg)))
+                        item.setBackground(QBrush(QColor(bg)))
+                        font = item.font()
+                        font.setBold(True)
+                        item.setFont(font)
+                    else:
+                        # 셀을 재사용하므로 이전 상태의 배지 색·굵기를 지운다.
+                        item.setData(Qt.ItemDataRole.ForegroundRole, None)
+                        item.setData(Qt.ItemDataRole.BackgroundRole, None)
+                        font = item.font()
+                        font.setBold(False)
+                        item.setFont(font)
                 elif c == 5:
                     item.setForeground(QBrush(QColor("#0284C7")))
                     font = item.font()

@@ -127,9 +127,17 @@ class PricingMixin:
         for e in (self._p_in, self._p_out, self._p_cw, self._p_ch):
             e.textChanged.connect(self._price_preview)
         self._reset_armed = False
+        # 무장 해제 타이머는 이 대화상자에 귀속한다. 대화상자를 닫은 뒤에도
+        # 남아 있으면 다음에 연 대화상자의 무장을 잘못 풀 수 있다.
+        timer = QTimer(dlg)
+        timer.setSingleShot(True)
+        timer.setInterval(4000)
+        timer.timeout.connect(self._disarm_reset)
+        self._reset_timer = timer
         self._pricing_dlg = dlg  # 응답 도착 시 위젯이 살아 있게 참조 유지
         self._price_preview()
         dlg.exec()
+        timer.stop()
 
     def _price_field(self, form: QFormLayout, label: str) -> QLineEdit:
         """가격 입력 한 칸(빈 칸 = 서버 가격 미지정)."""
@@ -194,7 +202,9 @@ class PricingMixin:
             self._reset_armed = True
             self._p_reset.setText("다시 눌러 초기화")
             self._p_msg.setText("현재 누계는 .prev.json에 보관됩니다")
-            QTimer.singleShot(4000, self._disarm_reset)
+            timer = getattr(self, "_reset_timer", None)
+            if timer is not None:
+                timer.start()
             return
         self._disarm_reset()
         host, port = self._status_host_port()
@@ -203,6 +213,9 @@ class PricingMixin:
 
     def _disarm_reset(self):
         self._reset_armed = False
+        timer = getattr(self, "_reset_timer", None)
+        if timer is not None:
+            timer.stop()
         if hasattr(self, "_p_reset"):
             self._p_reset.setText("누계 초기화")
 
