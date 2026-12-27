@@ -490,6 +490,38 @@ def test_save_log_truncates_to_exact_limit(tmp_appdata):
     assert any("생략" in ln for ln in lines)
 
 
+def test_save_log_is_atomic(tmp_appdata, monkeypatch):
+    # 로그 저장도 이력처럼 임시 파일 + os.replace로 쓴다(N7).
+    real_replace = bench.os.replace
+    calls = []
+
+    def fake_replace(src, dst):
+        calls.append((str(src), str(dst)))
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(bench.os, "replace", fake_replace)
+    path = bench.save_log("line1\nline2")
+    assert Path(path).read_text(encoding="utf-8") == "line1\nline2"
+    assert len(calls) == 1
+    src, dst = calls[0]
+    assert Path(src).parent == Path(dst).parent      # 같은 폴더 임시 파일
+    assert Path(src).name.endswith(".tmp")           # 임시 파일 경유
+    assert not Path(src).exists()                    # 교체 후 임시 파일 없음
+
+
+def test_save_log_cleans_tmp_on_replace_error(tmp_appdata, monkeypatch):
+    # 교체(os.replace)가 실패해도 OSError를 올리고 임시 파일을 치운다.
+    def broken_replace(src, dst):
+        raise OSError("replace failed")
+
+    monkeypatch.setattr(bench.os, "replace", broken_replace)
+    with pytest.raises(OSError):
+        bench.save_log("line1")
+    leftovers = [p for p in bench.logs_dir().iterdir()
+                 if p.name.endswith(".tmp")]
+    assert leftovers == []
+
+
 def test_format_entry_label():
     entry = _entry("Qwen4-35B-A3B-NVFP4.basalt", 167.9, "2026-12-13T17:41:49")
     label = bench.format_entry_label(entry)

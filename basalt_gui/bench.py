@@ -328,27 +328,33 @@ def history_path() -> Path:
     return app_dir() / "bench-history.json"
 
 
-def _write_history(history: list[dict]) -> None:
-    """이력 파일을 원자적으로 쓴다(같은 폴더 임시 파일 → os.replace).
+def _atomic_write_text(path: Path, text: str) -> None:
+    """텍스트를 원자적으로 쓴다(같은 폴더 임시 파일 → os.replace).
 
-    중간에 실패해도 기존 이력이 반쯤 잘린 채 남지 않는다(config_io 저장과 같은 관례).
+    config_io 저장과 같은 관례. 중간에 실패해도 기존 파일이 반쯤 잘린 채
+    남지 않게 flush+fsync 후 교체하고, 실패 시 임시 파일을 지운다.
     """
-    p = history_path()
-    fd, tmp_name = tempfile.mkstemp(dir=str(p.parent),
-                                    prefix=".bench-history.", suffix=".tmp")
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent),
+                                    prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps(history, ensure_ascii=False, indent=1))
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, p)
+        os.replace(tmp, path)
     except OSError:
         try:
             tmp.unlink()
         except OSError:
             pass
         raise
+
+
+def _write_history(history: list[dict]) -> None:
+    """이력 파일을 원자적으로 쓴다(_atomic_write_text, config_io 저장과 같은 관례)."""
+    _atomic_write_text(history_path(),
+                       json.dumps(history, ensure_ascii=False, indent=1))
 
 
 def logs_dir() -> Path:
@@ -480,7 +486,8 @@ def save_log(text: str, when: datetime | None = None) -> str:
     while p.exists():
         p = logs_dir() / f"bench-{when:%Y%m%d-%H%M%S}-{n}.log"
         n += 1
-    p.write_text("\n".join(lines), encoding="utf-8")
+    # 원시 로그도 이력과 같이 원자적으로 쓴다(쓰다 끊겨도 반쯤 잘리지 않게).
+    _atomic_write_text(p, "\n".join(lines))
     # 이름순이 아닌 쓴 시각(mtime) 순으로 오래된 것을 지운다(같은 초에 여러 개가
 # 생기면 이름의 숫자 순서와 실제 순서가 달라질 수 있으므로).
     old = sorted(logs_dir().glob("bench-*.log"),
