@@ -173,10 +173,10 @@ def parse_rows(text: str) -> list[dict]:
             continue
         try:
             tps = float(m.group(2))
+            accept = None if m.group(3) == "-" else float(m.group(3))
+            draft = None if m.group(4) == "-" else float(m.group(4))
         except ValueError:
-            continue
-        accept = None if m.group(3) == "-" else float(m.group(3))
-        draft = None if m.group(4) == "-" else float(m.group(4))
+            continue  # 다중 점 등 숫자로 해석되지 않는 행은 그 행만 건너뛴다
         rows.append({"label": _ROW_LABELS.get(name, name), "name": name,
                      "tps": tps, "accept": accept, "draft": draft,
                      "help": _ROW_HELP.get(name, "")})

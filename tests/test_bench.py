@@ -220,6 +220,16 @@ def test_legacy_labels_shown_in_korean():
     assert bench.row_display_name({"name": "pp16384", "label": "프롬프트 읽기 · 16K"}) == "프롬프트 읽기 · 16K"
 
 
+def test_parse_rows_skips_bad_number_only():
+    text = """\
+| tg conv   |   90 |     68.0 |      2.29 |
+| tg bad    |  100 |    1.2.3 |       2.0 |
+| tg struct |  236 |     94.1 |      6.76 |
+"""
+    rows = bench.parse_rows(text)
+    assert [r["name"] for r in rows] == ["tg conv", "tg struct"]
+
+
 def test_parse_output_empty():
     parsed = bench.parse_output("")
     assert parsed["rows"] == []
