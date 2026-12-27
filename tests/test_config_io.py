@@ -404,6 +404,20 @@ class ValidateTest(TempDirCase):
         self.assertTrue(any("queue-timeout 값이 잘못" in w
                             for w in config_io.validate(cfg)))
 
+    def test_missing_host_and_zero_web_port_do_not_warn(self):
+        # host 미지정은 엔진 기본(127.0.0.1), web-port 0은 '분리 안 함'이라 경고하지 않는다.
+        cfg = _healthy_cfg()
+        cfg["server"].pop("host", None)
+        cfg["server"]["web-port"] = 0
+        warnings = config_io.validate(cfg)
+        self.assertFalse(any("서버 주소" in w for w in warnings), warnings)
+        self.assertFalse(any("web-port" in w for w in warnings), warnings)
+        cfg["server"]["host"] = ""
+        self.assertFalse(any("서버 주소" in w for w in config_io.validate(cfg)))
+        # 실제 외부 노출 주소는 여전히 경고한다.
+        cfg["server"]["host"] = "0.0.0.0"
+        self.assertTrue(any("서버 주소" in w for w in config_io.validate(cfg)))
+
     def test_new_server_numbers_coerced_on_load(self):
         cfg = _healthy_cfg()
         cfg["server"].update({

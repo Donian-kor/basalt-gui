@@ -609,12 +609,14 @@ def validate(cfg: dict) -> list[str]:
         out.append("server 설정이 잘못됐습니다. 파일 구조를 확인하세요.")
         server = {}
     host = server.get("host")
-    if host not in ("127.0.0.1", "localhost"):
-        out.append(f"서버 주소가 {host}입니다. 외부에서 접근될 수 있어 보안에 주의하세요.")
+    if host is not None:
+        host_text = str(host).strip()
+        if host_text and host_text not in ("127.0.0.1", "localhost"):
+            out.append(f"서버 주소가 {host}입니다. 외부에서 접근될 수 있어 보안에 주의하세요.")
     web_port = server.get("web-port")
     if server.get("web-host") and not web_port:
         out.append("web-host만 있고 web-port가 없습니다. 서버가 시작을 거부합니다.")
-    if web_port is not None:
+    if web_port is not None and not (web_port == 0 and not isinstance(web_port, bool)):
         web_port_value = _safe_int(web_port)
         api_port = _safe_int(server.get("port", 8080) or 8080)
         if web_port_value == api_port:
