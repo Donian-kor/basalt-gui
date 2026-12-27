@@ -370,13 +370,13 @@ def _coerce_numeric_fields(cfg: dict) -> None:
                 f"설정값 오류: {label}에는 숫자여야 합니다('12k' 같은 글자는 넣을 수 없습니다): {v!r}")
 
 
-def save(path: str | Path, cfg: dict) -> str:
+def save(path: str | Path, cfg: dict, prune: bool = True) -> str:
     """백업 후 BOM 없는 UTF-8로 원자적으로 저장. 백업 파일 경로를 돌려준다.
 
     저장할 파일이 원래 없었으면 백업을 만들지 않았으므로 ""를 돌려준다.
     같은 폴더의 임시 파일에 먼저 쓰고 flush+fsync한 뒤 os.replace로 바꾼다.
     중간에 실패하면 임시 파일을 지우고 ConfigError를 내므로 파일이 반쯤 깨지지 않는다.
-    저장에 성공하면 오래된 자동 백업을 BACKUP_KEEP_LIMIT개까지만 남긴다.
+    저장에 성공하면 prune=True일 때 오래된 자동 백업을 BACKUP_KEEP_LIMIT개까지만 남긴다.
     """
     p = Path(path)
     now = datetime.now()
@@ -410,17 +410,19 @@ def save(path: str | Path, cfg: dict) -> str:
     # 자동 백업이 무한히 쌓이지 않게 오래된 것부터 정리한다(실패해도 저장은 성공).
     # 방금 만든 백업을 최우선으로 남긴다(copy2가 원본 수정시각을 물려와
     # 수정시각 순으로는 기존 백업보다 오래된 것으로 보일 수 있기 때문).
-    try:
-        existing = backups(p)
-        ordered = ([backup] if backup_made and backup in existing else []) + \
-            [x for x in existing if x != backup]
-        for old_backup in ordered[BACKUP_KEEP_LIMIT:]:
-            try:
-                old_backup.unlink()
-            except OSError:
-                pass
-    except OSError:
-        pass
+    # 복원(restore)은 사용자가 고른 백업을 포함한 기존 복원 지점을 지우지 않는다.
+    if prune:
+        try:
+            existing = backups(p)
+            ordered = ([backup] if backup_made and backup in existing else []) + \
+                [x for x in existing if x != backup]
+            for old_backup in ordered[BACKUP_KEEP_LIMIT:]:
+                try:
+                    old_backup.unlink()
+                except OSError:
+                    pass
+        except OSError:
+            pass
     return str(backup) if backup_made else ""
 
 
@@ -439,10 +441,13 @@ def backups(path: str | Path) -> list[Path]:
 
 
 def restore(path: str | Path, backup: str | Path) -> dict:
-    """백업 파일에서 설정을 읽어 현재 파일로 덮어쓴다(덮어쓰기 전 자동 백업)."""
+    """백업 파일에서 설정을 읽어 현재 파일로 덮어쓴다(덮어쓰기 전 자동 백업).
+
+    다른 백업(복원 지점)들은 정리하지 않고 그대로 남겨 여러 번 되돌릴 수 있게 한다.
+    """
     p = Path(path)
     cfg, _had_bom = load(backup)
-    save(p, cfg)
+    save(p, cfg, prune=False)
     return cfg
 
 

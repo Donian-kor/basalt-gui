@@ -180,6 +180,20 @@ class SaveRestoreTest(TempDirCase):
             ports.append(cfg_b["server"]["port"])
         self.assertIn(8080, ports)
 
+    def test_restore_keeps_existing_backups(self):
+        p = self.write_json("c.json", _healthy_cfg())
+        old_backups = []
+        for i in range(3):
+            b = self.write_json(f"c.json.bak-2026010{i + 1}-000000-000",
+                                _healthy_cfg())
+            old_backups.append(b)
+        before = set(config_io.backups(p))
+        config_io.restore(p, old_backups[0])
+        after = set(config_io.backups(p))
+        # 복원에 쓴 백업을 포함해 기존 백업이 모두 남는다(여러 번 되돌리기 가능).
+        self.assertTrue(before <= after)
+        self.assertEqual(len(after), len(before) + 1)  # 현재 내용 자동 백업 1개 추가
+
 
 class FindBasaltRootTest(TempDirCase):
     def _marked_root(self, name="root"):
