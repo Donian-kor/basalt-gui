@@ -857,10 +857,19 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
             self._begin_restart()
 
     def _set_server_big_state(self, state: str):
-        """메인 화면 우측 상단 큰 배지: 실행 중(초록)/꺼짐(빨강)/확인 중(노랑)."""
-        text = {"ok": "● 서버 실행 중", "down": "● 서버 꺼짐"}.get(
-            state, "● 서버 확인 중…")
-        visual_state = state if state in ("ok", "down") else "checking"
+        """메인 화면 우측 상단 큰 배지: 실행 중(초록)/꺼짐·이상(빨강)/확인 중(노랑)."""
+        if state == "ok":
+            text, visual_state = "● 서버 실행 중", "ok"
+        elif state == "down":
+            text, visual_state = "● 서버 꺼짐", "down"
+        elif state.startswith("http-"):
+            # 포트는 열렸지만 /health가 200이 아닌 서버(프록시·고장 등).
+            text, visual_state = f"● 서버 응답 이상 ({state})", "down"
+        elif state == "stalled":
+            # 포트는 열렸지만 /health가 시간 안에 응답하지 않는 서버.
+            text, visual_state = "● 서버 응답 지연", "down"
+        else:
+            text, visual_state = "● 서버 확인 중…", "checking"
         self.server_big_label.setText(text)
         self.server_big_label.setProperty("state", visual_state)
         # 동적 QSS 속성이 바뀐 뒤 배지 색을 다시 계산한다.

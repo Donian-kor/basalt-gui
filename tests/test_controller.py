@@ -754,6 +754,31 @@ class SseWorkerStopTest(unittest.TestCase):
 
 @unittest.skipUnless(controller is not None and view_module is not None,
                      "PySide6 없음")
+class BigBadgeStateTest(unittest.TestCase):
+    """헤더 큰 배지가 http-*/stalled 상태를 '확인 중' 대신 이상 상태로 표시한다."""
+
+    def test_http_error_state(self):
+        stub = mock.MagicMock()
+        view_module.MainWindow._set_server_big_state(stub, "http-500")
+        stub.server_big_label.setText.assert_called_once_with(
+            "● 서버 응답 이상 (http-500)")
+        stub.server_big_label.setProperty.assert_called_once_with("state", "down")
+
+    def test_stalled_state(self):
+        stub = mock.MagicMock()
+        view_module.MainWindow._set_server_big_state(stub, "stalled")
+        stub.server_big_label.setText.assert_called_once_with("● 서버 응답 지연")
+        stub.server_big_label.setProperty.assert_called_once_with("state", "down")
+
+    def test_unknown_state_is_checking(self):
+        stub = mock.MagicMock()
+        view_module.MainWindow._set_server_big_state(stub, "")
+        stub.server_big_label.setText.assert_called_once_with("● 서버 확인 중…")
+        stub.server_big_label.setProperty.assert_called_once_with("state", "checking")
+
+
+@unittest.skipUnless(controller is not None and view_module is not None,
+                     "PySide6 없음")
 class SaveGuardViewTest(unittest.TestCase):
     """작업 중에는 Ctrl+S로도 저장 확인창을 다시 띄우지 않는다."""
 
