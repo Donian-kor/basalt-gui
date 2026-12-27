@@ -80,6 +80,8 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self.load_ok = False
         self._last_good_path = path
         self._orig_paths: set[tuple] = set()   # 로드된 파일에 원래 있던 경로들
+        self._touched_paths: set[tuple] = set()  # 사용자가 직접 손댄 항목
+        self._loading_form = False             # 로드 중 프로그램적으로 채우는 중
         self.clamped: dict[tuple, object] = {}  # 범위 밖이라 자동 조정된 원래값
         self._unknown_combo: dict[tuple, str] = {}  # 선택지에 없던 콤보 값
         self._busy_ui = False
@@ -259,15 +261,21 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self._last_good_path = self.path
         self.path_edit.setText(self.path)
         self._remember_orig_paths(self.cfg)
+        self._touched_paths = set()
         self.clamped = {}
         self._unknown_combo = {}
-        for f in FIELDS:
-            w = self.inputs[f.path]
-            v = config_io.get_path(self.cfg, f.path)
-            self._set_widget(w, f, v)
-        self._sync_model_combo(model_packs)
-        self._sync_bench_models(model_packs)
-        self._sync_profile_combo(profiles)
+        self._loading_form = True
+        try:
+            for f in FIELDS:
+                w = self.inputs[f.path]
+                v = config_io.get_path(self.cfg, f.path)
+                self._set_widget(w, f, v)
+            self._sync_model_combo(model_packs)
+            self._sync_bench_models(model_packs)
+            self._sync_profile_combo(profiles)
+        finally:
+            self._loading_form = False
+        self._touched_paths = set()
         self._refresh_field_marks()
         if self.bom_label is not None:
             self.bom_label.setVisible(had_bom)
@@ -823,9 +831,10 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
             self.statusBar().showMessage(
                 f"저장 완료 - 서버를 재시작해야 적용됩니다. 백업: {Path(backup).name if backup else '없음(새 파일)'}",
                 10000)
-        # 저장 후에는 위젯 값이 파일에 반영됐으므로 자동 조정 표시를 비운다.
+        # 저장 후에는 위젯 값이 파일에 반영됐으므로 자동 조정 표시와 편집 표시를 비운다.
         # 남겨 두면 다음 저장 때도 같은 '자동 조정됨' 줄이 변경으로 다시 떠오른다.
         self.clamped = {}
+        self._touched_paths = set()
         self._refresh_field_marks()
         close_after_save = self._close_after_save
         self._close_after_save = False

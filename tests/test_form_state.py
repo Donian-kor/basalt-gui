@@ -35,14 +35,22 @@ class _Form(view.SettingsFormMixin if view is not None else object):
                             if config_io.has_path(cfg, f.path)}
         self.clamped = {}
         self._unknown_combo = {}
+        self._touched_paths = set()
+        self._loading_form = False
         self.inputs = {}
         self._model_combo = None
         self._profile_combo = None
         self._hardware = {}
-        for f in FIELDS:
-            w = self._make_input(f)
-            self.inputs[f.path] = w
-            self._set_widget(w, f, config_io.get_path(cfg, f.path))
+        self._loading_form = True
+        try:
+            for f in FIELDS:
+                w = self._make_input(f)
+                self._watch_field_changes(w, f.path)
+                self.inputs[f.path] = w
+                self._set_widget(w, f, config_io.get_path(cfg, f.path))
+        finally:
+            self._loading_form = False
+        self._touched_paths = set()
 
     # 실제 빌드에서 연결하는 시그널 핸들러(테스트에선 필요 없음).
     def _refresh_field_marks(self, *args):
@@ -105,6 +113,24 @@ class MissingFieldStateTest(unittest.TestCase):
         form.inputs[("engine", "pool-workers")].setValue(1)
         self.assertEqual(len(form._check_dirty()), 1)
         self.assertEqual(form._gather()["engine"]["pool-workers"], 1)
+
+    def test_user_setting_neutral_value_is_saved(self):
+        # 파일에 없던 항목이라도 사용자가 직접 중립값(최소값)으로 바꿨으면 저장해야 한다.
+        form = _Form(self._min_cfg())
+        w = form.inputs[("models", 0, "max-running")]
+        w.setValue(5)
+        w.setValue(1)  # 최솟값(=미편집 표시값)과 같지만 사용자가 만진 값
+        dirty = form._check_dirty()
+        self.assertTrue(any("max-running" in d for d in dirty), dirty)
+        self.assertEqual(form._gather()["models"][0]["max-running"], 1)
+
+    def test_recommend_button_change_is_saved(self):
+        # 추천/프리셋 버튼으로 넣은 값은 위젯 신호가 없어도 사용자 변경으로 본다.
+        form = _Form(self._min_cfg())
+        f = next(f for f in FIELDS if f.path == ("models", 0, "max-running"))
+        form._set_widget(form.inputs[f.path], f, 1)
+        self.assertTrue(any("max-running" in d for d in form._check_dirty()))
+        self.assertEqual(form._gather()["models"][0]["max-running"], 1)
 
 
 @unittest.skipUnless(view is not None, "PySide6 없음")

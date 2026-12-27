@@ -217,7 +217,7 @@ class SettingsFormMixin:
             row, col = _server_pos.get(f.path, (2, 3))
             w = self._make_input(f)
             w.setToolTip(_field_tooltip(f))
-            self._watch_field_changes(w)
+            self._watch_field_changes(w, f.path)
             self.inputs[f.path] = w
             if f.kind == "check":
                 w.setText(f.label)
@@ -369,7 +369,7 @@ class SettingsFormMixin:
                 if not isinstance(w, (QSpinBox, QDoubleSpinBox)):
                     w.setProperty("compact", "true")  # 낮은 입력칸(세로 공간 절약)
                 w.setToolTip(_field_tooltip(f))
-                self._watch_field_changes(w)
+                self._watch_field_changes(w, f.path)
                 if wide:
                     # 긴 경로 입력은 한 줄 전체를 쓰고, 찾기·추천 버튼은 오른쪽 끝에 둔다.
                     grid.addWidget(w, r, base + 1, 1, cols - 3)
@@ -485,8 +485,28 @@ class SettingsFormMixin:
         w.setAccessibleName(f.label)
         return w
 
-    def _watch_field_changes(self, w: QWidget):
+    def _mark_field_touched(self, path, *_args):
+        """사용자가(또는 추천·프리셋 버튼으로) 이 항목을 실제로 바꿨다고 표시한다."""
+        if getattr(self, "_loading_form", False):
+            return
+        touched = getattr(self, "_touched_paths", None)
+        if touched is None:
+            touched = set()
+            self._touched_paths = touched
+        touched.add(path)
+
+    def _watch_field_changes(self, w: QWidget, path=None):
         """입력 위젯의 값이 바뀔 때마다 변경 표시(changed 속성)를 갱신한다."""
+        if path is not None:
+            mark = partial(self._mark_field_touched, path)
+            if isinstance(w, QLineEdit):
+                w.textChanged.connect(mark)
+            elif isinstance(w, QComboBox):
+                w.currentIndexChanged.connect(mark)
+            elif isinstance(w, QCheckBox):
+                w.toggled.connect(mark)
+            elif isinstance(w, (QDoubleSpinBox, QSpinBox)):
+                w.valueChanged.connect(mark)
         if isinstance(w, QLineEdit):
             w.textChanged.connect(self._refresh_field_marks)
         elif isinstance(w, QComboBox):
@@ -680,6 +700,9 @@ class SettingsFormMixin:
         self.statusBar().showMessage(f"프로필 파일: {text}", 3000)
 
     def _set_widget(self, w: QWidget, f: Field, v):
+        # 로드 중이 아닌 호출(추천·프리셋 적용)은 사용자가 값을 고른 것으로 본다.
+        if not getattr(self, "_loading_form", False):
+            self._mark_field_touched(f.path)
         if isinstance(w, QLineEdit):
             if f.path == KV_POOL_PATH:
                 # True는 칸에 on으로 보여준다. False(0.8.0에서 제거된 값)도 그대로 보존해 보인다.
@@ -759,6 +782,8 @@ class SettingsFormMixin:
         그 위젯의 최솟값이다.
         """
         if f.path in self._orig_paths:
+            return False
+        if f.path in getattr(self, "_touched_paths", ()):
             return False
         val = self._value(f.path)
         w = self.inputs.get(f.path)
