@@ -152,6 +152,27 @@ class SavedStateTest(unittest.TestCase):
         view.MainWindow._on_saved(stub, ("", {"models": [{}]}, []))
         self.assertEqual(stub.clamped, {})
 
+    def test_non_numeric_seed_is_blocked_before_save(self):
+        # 정수가 아닌 seed를 저장하면 다음 로드에서 GUI가 파일을 못 연다.
+        stub = mock.MagicMock()
+        stub._busy_ui = False
+        stub.load_ok = True
+        stub._pending_after_save = "start"
+        stub._gather.return_value = {
+            "models": [{"model": "m.basalt", "seed": "random"}],
+            "engine": {}, "server": {}}
+        with mock.patch.object(view.QMessageBox, "warning") as warning:
+            view.MainWindow._on_save(stub)
+        warning.assert_called_once()
+        stub.ctrl.save.assert_not_called()
+        self.assertIsNone(stub._pending_after_save)
+
+    def test_signed_seed_parses_as_int(self):
+        from basalt_gui.view import _optional_int_value
+        self.assertEqual(_optional_int_value("-5"), -5)
+        self.assertEqual(_optional_int_value("+7"), 7)
+        self.assertEqual(_optional_int_value("random"), "random")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -779,6 +779,16 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
             QMessageBox.warning(self, "저장 불가", "설정을 읽을 수 없어 저장할 수 없습니다. 파일 경로를 확인해 주세요.")
             return
         new_cfg = self._gather()
+        seed_val = config_io.get_path(new_cfg, SEED_PATH)
+        if isinstance(seed_val, str) and seed_val.strip():
+            # seed는 config_io가 정수만 허용한다. 글자를 저장하면 다음 로드에서
+            # GUI가 자기 설정 파일을 열지 못하므로 저장 전에 막는다.
+            self._pending_after_save = None
+            QMessageBox.warning(
+                self, "저장 불가",
+                "시드는 정수만 입력할 수 있습니다(예: 42). 비우면 요청마다 랜덤입니다.\n"
+                f"입력한 값: {seed_val}")
+            return
         before = self.cfg
         diff_lines = config_io.diff(before, new_cfg, [f.path for f in FIELDS])
         warnings = config_io.validate(new_cfg)

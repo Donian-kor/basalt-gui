@@ -73,7 +73,7 @@ def _optional_int_value(text):
     빈 값은 호출부가 '항목 삭제'로 처리해 엔진 기본값을 쓰게 한다.
     """
     t = str(text or "").strip()
-    if t.isdigit():
+    if t.isdigit() or (t[:1] in ("+", "-") and t[1:].isdigit()):
         try:
             return int(t)
         except ValueError:
