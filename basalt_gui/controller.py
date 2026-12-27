@@ -757,21 +757,57 @@ def _json_from_output(text: str):
     return None
 
 
-def _run_basalt(*args: str, timeout: float) -> subprocess.CompletedProcess:
+def _run_process(cmd: list[str], cwd: str, timeout: float,
+                 cancel_event: threading.Event | None = None,
+                 creationflags: int = 0) -> subprocess.CompletedProcess:
+    """서브프로세스를 실행한다. cancel_event가 오면 즉시 죽이고 RuntimeError를 낸다."""
+    if cancel_event is None:
+        return subprocess.run(
+            cmd, cwd=cwd, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout,
+            creationflags=creationflags)
+    proc = subprocess.Popen(
+        cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, encoding="utf-8", errors="replace",
+        creationflags=creationflags)
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                stdout, stderr = proc.communicate(timeout=0.2)
+                return subprocess.CompletedProcess(cmd, proc.returncode,
+                                                   stdout, stderr)
+            except subprocess.TimeoutExpired:
+                if cancel_event.is_set():
+                    raise RuntimeError("작업이 취소되었습니다.")
+                if time.monotonic() >= deadline:
+                    raise subprocess.TimeoutExpired(cmd, timeout)
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            try:
+                proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+        raise
+
+
+def _run_basalt(*args: str, timeout: float,
+                cancel_event: threading.Event | None = None) -> subprocess.CompletedProcess:
     """Basalt 설치 폴더에서 basalt.exe를 콘솔 창 없이 실행한다."""
     exe = config_io.BASALT_ROOT / "bin" / "basalt.exe"
     if not exe.is_file():
         raise RuntimeError(f"엔진 실행 파일을 찾을 수 없습니다: {exe}")
-    return subprocess.run(
-        [str(exe), *args], cwd=str(config_io.BASALT_ROOT),
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=timeout,
+    return _run_process(
+        [str(exe), *args], str(config_io.BASALT_ROOT), timeout, cancel_event,
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
 
 
-def _config_check_payload(config_path: str) -> dict:
+def _config_check_payload(config_path: str,
+                          cancel_event: threading.Event | None = None) -> dict:
     """basalt.exe config check <file> --json 결과를 dict로 돌려준다."""
-    r = _run_basalt("config", "check", str(config_path), "--json", timeout=120)
+    r = _run_basalt("config", "check", str(config_path), "--json", timeout=120,
+                    cancel_event=cancel_event)
     data = _json_from_output(r.stdout)
     if not isinstance(data, dict):
         data = {"ok": r.returncode == 0, "errors": [],
@@ -781,7 +817,8 @@ def _config_check_payload(config_path: str) -> dict:
 
 
 def _gpu_plan_payload(model: str, gpu: str = "", gpu_mode: str = "",
-                      gpu_share: str = "", max_context=None, kv: str = "") -> dict:
+                      gpu_share: str = "", max_context=None, kv: str = "",
+                      cancel_event: threading.Event | None = None) -> dict:
     """basalt serve MODEL --gpu-plan의 JSON 메모리 계획을 dict로 돌려준다.
 
     팩을 한 번 읽어 계획만 계산하고 종료한다(모델을 로드하지 않는다).
@@ -802,7 +839,7 @@ def _gpu_plan_payload(model: str, gpu: str = "", gpu_mode: str = "",
         cmd += ["--max-context", str(ctx)]
     if kv.strip():
         cmd += ["--kv", kv.strip()]
-    r = _run_basalt(*cmd, timeout=600)
+    r = _run_basalt(*cmd, timeout=600, cancel_event=cancel_event)
     data = _json_from_output(r.stdout)
     if not isinstance(data, dict):
         data = {"raw": str(r.stdout or "").strip()}
@@ -1254,7 +1291,8 @@ class Controller(QObject):
         if self._config_check_busy:
             return False
         self._config_check_busy = True
-        self._submit("config_check", _config_check_payload, self.config_check, self.path)
+        self._submit("config_check", _config_check_payload, self.config_check,
+                     self.path, self._op_cancel)
         return True
 
     def preview_gpu_plan(self, model: str, gpu: str = "", gpu_mode: str = "",
@@ -1265,7 +1303,8 @@ class Controller(QObject):
         self._gpu_plan_busy = True
         self._submit("gpu_plan", _gpu_plan_payload, self.gpu_plan,
                      str(model), str(gpu or ""), str(gpu_mode or ""),
-                     str(gpu_share or ""), max_context, str(kv or ""))
+                     str(gpu_share or ""), max_context, str(kv or ""),
+                     self._op_cancel)
         return True
 
     def restore(self, backup: str):

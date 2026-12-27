@@ -10,6 +10,7 @@ import os
 import socket
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -749,6 +750,38 @@ class SseWorkerStopTest(unittest.TestCase):
         w._register_sock(sock)
         sock.shutdown.assert_called_once_with(socket.SHUT_RDWR)
         sock.close.assert_called_once()
+
+
+@unittest.skipUnless(controller is not None, "PySide6 없음")
+class RunProcessCancelTest(unittest.TestCase):
+    """긴 서브프로세스 작업도 종료 시 취소되어 GUI 종료를 막지 않는다."""
+
+    def test_normal_completion(self):
+        r = controller._run_process(
+            [sys.executable, "-c", "print('hi')"], os.getcwd(), 10)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("hi", r.stdout)
+
+    def test_cancel_kills_process(self):
+        ev = threading.Event()
+        ev.set()
+        t0 = time.monotonic()
+        with self.assertRaises(RuntimeError):
+            controller._run_process(
+                [sys.executable, "-c", "import time; time.sleep(30)"],
+                os.getcwd(), 30, ev)
+        self.assertLess(time.monotonic() - t0, 3.0)
+
+    def test_shutdown_cancels_running_worker(self):
+        ctrl = controller.Controller(str(config_io.DEFAULT_CONFIG))
+        ctrl._submit(
+            "config_check", controller._run_process, ctrl.config_check,
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            os.getcwd(), 30, ctrl._op_cancel)
+        t0 = time.monotonic()
+        ctrl.shutdown()
+        self.assertLess(time.monotonic() - t0, 3.0)
+        self.assertFalse(ctrl._workers)
 
 
 if __name__ == "__main__":
