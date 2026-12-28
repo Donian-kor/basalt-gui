@@ -174,8 +174,10 @@ class DialogSmokeTest(unittest.TestCase):
             self.assertTrue(any("일부 전문가를 RAM이 처리" in t for t in labels))
             self.assertTrue(any("RTX 5060" in t for t in labels))
             bars = dlg.findChildren(QProgressBar)
-            self.assertEqual(len(bars), 1)
-            self.assertEqual(bars[0].value(), 96)  # 15945888736 / 16660430848
+            # GPU 1장 + RAM 1개 = 게이지 2개
+            self.assertEqual(len(bars), 2)
+            self.assertEqual(bars[0].value(), 96)  # GPU: 15945888736 / 16660430848
+            self.assertEqual(bars[1].value(), 16)  # RAM: 19383943168 / 122246189056
         finally:
             dlg.deleteLater()
 

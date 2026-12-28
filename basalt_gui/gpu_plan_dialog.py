@@ -572,6 +572,28 @@ class GpuPlanDialog(QDialog):
         if not rows:
             return
         frame, inner = self._card_frame("RAM(시스템 메모리)")
+        host = host if isinstance(host, dict) else {}
+        total, available = _num(host.get("total")), _num(host.get("available"))
+        if available > 0:
+            # VRAM 카드와 같은 형태의 게이지로 "시작에 쓰는 RAM / 지금 가용 RAM"을 보여준다.
+            ratio = total / available
+            row = QHBoxLayout()
+            bar = QProgressBar()
+            bar.setRange(0, 100)
+            bar.setValue(min(100, round(ratio * 100)))
+            bar.setFormat(f"{ratio * 100:.0f}%")
+            bar.setFixedHeight(18)
+            bar.setStyleSheet(
+                "QProgressBar { background:#EEF2F7; border:1px solid #E2E8F0;"
+                "border-radius:6px; color:#334155; font-weight:600; font-size:9pt;"
+                "text-align:center; }"
+                f"QProgressBar::chunk {{ background:{_bar_color(ratio)}; border-radius:5px; }}")
+            val = QLabel(f"{_fmt_bytes(total)} / {_fmt_bytes(available)}")
+            val.setProperty("strong", "true")
+            val.setToolTip("왼쪽은 이 시작이 쓰는 RAM 합계, 오른쪽은 시작 전 남아 있던 RAM입니다.")
+            row.addWidget(bar, 1)
+            row.addWidget(val)
+            inner.addLayout(row)
         for label, value, tip in rows:
             inner.addLayout(self._key_value_row(label, value, tip))
         lay.addWidget(frame)
