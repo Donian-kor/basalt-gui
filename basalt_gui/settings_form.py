@@ -273,7 +273,7 @@ class SettingsFormMixin:
         plan_btn = QPushButton()
         plan_btn.setProperty("flat", "true")
         plan_btn.setToolTip(
-            "basalt serve MODEL --gpu-plan의 JSON 메모리 계획을 미리 봅니다.\n"
+            "basalt serve MODEL --gpu-plan으로 시작 전 메모리 배치를 미리 계산해 보여줍니다.\n"
             "모델을 로드하지 않고 팩을 읽어 계산만 하므로 팩 크기에 따라 시간이 걸릴 수 있습니다.\n"
             "현재 폼의 gpu·gpu-mode·gpu-share 값으로 계산합니다.")
         _set_button_icon(plan_btn, QStyle.StandardPixmap.SP_FileDialogDetailedView,

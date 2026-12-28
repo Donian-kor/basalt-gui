@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import copy
-import json
 import os
 import sys
 import time
@@ -38,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from . import config_io
 from .controller import Controller
+from .gpu_plan_dialog import GpuPlanDialog
 from .status_panel import StatusPanelMixin
 from .pricing_dialog import PricingMixin
 from .bench_panel import BenchPanelMixin
@@ -403,13 +403,9 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
 
     def _on_gpu_plan(self, result: dict):
         self.statusBar().clearMessage()
-        result = result if isinstance(result, dict) else {}
-        body = {k: v for k, v in result.items() if k not in ("exit_code", "stderr")}
-        text = json.dumps(body, ensure_ascii=False, indent=2) if body else "(출력 없음)"
-        err = str(result.get("stderr") or "").strip()
-        if err:
-            text += "\n\n[오류 출력]\n" + err
-        self._show_text_dialog("메모리 계획 미리보기 (--gpu-plan)", text)
+        # 초보자용 요약(배지·게이지·표)으로 풀어 보여주고, 원문 JSON은 대화상자 안에서
+        # 접어 볼 수 있다(이전에는 JSON 텍스트만 보여줬다).
+        GpuPlanDialog(result, self).exec()
 
     def _show_text_dialog(self, title: str, text: str):
         """읽기 전용 결과 텍스트를 복사/닫기 버튼과 함께 보여준다."""
