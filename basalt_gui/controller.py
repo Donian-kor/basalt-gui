@@ -377,70 +377,14 @@ def _latest_basalt_release_payload() -> dict:
     version = _clean_basalt_version(tag)
     if not tag or not url or not version:
         return {}
-    return {"tag": tag, "version": version, "url": url}
-
-
-BASALT_RELEASES_REPO = "jesdga95/basalt"
-BASALT_RELEASES_API = (
-    f"https://api.github.com/repos/{BASALT_RELEASES_REPO}/releases/latest"
-)
-
-
-def _parse_version_nums(text) -> tuple:
-    """'0.11.0' / 'v0.11.0'을 비교 가능한 숫자 튜플로 바꾼다(실패 시 빈 튜플)."""
-    cleaned = _clean_basalt_version(text)
-    if not cleaned:
-        return ()
-    parts = []
-    for piece in cleaned.replace("-", ".").split("."):
-        if not piece:
-            break
-        digits = ""
-        for ch in piece:
-            if ch.isdigit():
-                digits += ch
-            else:
-                break
-        if not digits:
-            # 숫자가 아닌 조각이 앞에 오면 더 이상 버전으로 보지 않는다.
-            if parts:
-                break
-            return ()
-        parts.append(int(digits))
-    return tuple(parts)
-
-
-def _is_newer_version(latest: str, current: str) -> bool:
-    """latest가 current보다 새 버전이면 True."""
-    latest_nums = _parse_version_nums(latest)
-    current_nums = _parse_version_nums(current)
-    if not latest_nums or not current_nums:
-        return False
-    size = max(len(latest_nums), len(current_nums))
-    latest_nums = latest_nums + (0,) * (size - len(latest_nums))
-    current_nums = current_nums + (0,) * (size - len(current_nums))
-    return latest_nums > current_nums
-
-
-def _latest_basalt_release_payload() -> dict:
-    """원본 Basalt 저장소의 최신 릴리즈(latest 배지) 정보를 한 번 조회한다."""
-    req = Request(
-        BASALT_RELEASES_API,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "basalt-gui",
-        },
-    )
-    with urlopen(req, timeout=5) as resp:
-        data = json.loads(resp.read().decode("utf-8", "replace"))
-    if not isinstance(data, dict):
-        return {}
-    tag = str(data.get("tag_name") or "").strip()
-    url = str(data.get("html_url") or "").strip()
-    version = _clean_basalt_version(tag)
-    if not tag or not url or not version:
-        return {}
-    return {"tag": tag, "version": version, "url": url}
+    published_at = str(data.get("published_at") or "").strip()
+    published_date = published_at[:10] if len(published_at) >= 10 else ""
+    return {
+        "tag": tag,
+        "version": version,
+        "url": url,
+        "published_date": published_date,
+    }
 
 
 def _console_title() -> str:

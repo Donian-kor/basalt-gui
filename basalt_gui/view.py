@@ -464,16 +464,21 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         release = self._latest_release if isinstance(self._latest_release, dict) else {}
         latest = str(release.get("version") or "").strip()
         url = str(release.get("html_url") or release.get("url") or "").strip()
+        published = str(release.get("published_date") or "").strip()
         current = str(getattr(self, "_local_basalt_version", "") or "").strip()
         if not latest or not url or not current or not _is_newer_version(latest, current):
             label.setVisible(False)
             label.setText("")
             label.setToolTip("")
             return
+        date_text = f" ({published} 출시)" if published else ""
         label.setText(
-            f'<a href="{url}">새 릴리즈 v{latest}이 나왔어요 — 업데이트 확인</a>'
+            f'<a href="{url}">새 릴리즈 v{latest}{date_text}이 나왔어요 — 업데이트 확인</a>'
         )
-        label.setToolTip(f"원본 Basalt 저장소의 최신 릴리즈: v{latest}")
+        tooltip = f"원본 Basalt 저장소의 최신 릴리즈: v{latest}"
+        if published:
+            tooltip += f" (출시일: {published})"
+        label.setToolTip(tooltip)
         label.setVisible(True)
 
     def _on_basalt_version(self, version):

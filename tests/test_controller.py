@@ -971,6 +971,7 @@ class TestReleaseCheck(unittest.TestCase):
                 return json.dumps({
                     "tag_name": "v0.12.0",
                     "html_url": "https://github.com/jesdga95/basalt/releases/tag/v0.12.0",
+                    "published_at": "2026-03-01T10:20:30Z",
                 }).encode("utf-8")
 
         with mock.patch.object(controller, "urlopen", return_value=_Resp()) as m:
@@ -978,6 +979,7 @@ class TestReleaseCheck(unittest.TestCase):
         self.assertEqual(payload["version"], "0.12.0")
         self.assertEqual(payload["tag"], "v0.12.0")
         self.assertIn("github.com/jesdga95/basalt/releases/tag/v0.12.0", payload["url"])
+        self.assertEqual(payload["published_date"], "2026-03-01")
         req = m.call_args.args[0]
         self.assertIn("/repos/jesdga95/basalt/releases/latest", req.full_url)
 
