@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import config_io
-from .controller import Controller, _is_newer_version
+from .controller import Controller, _is_newer_version, _parse_version_nums
 from .gpu_plan_dialog import GpuPlanDialog
 from .status_panel import StatusPanelMixin
 from .pricing_dialog import PricingMixin
@@ -457,7 +457,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self._refresh_update_notice()
 
     def _refresh_update_notice(self):
-        """현재 버전과 최신 릴리즈를 비교해 새 버전이 있으면 안내를 표시한다."""
+        """현재 버전과 최신 릴리즈를 비교해 업데이트 안내 또는 최신 상태를 표시한다."""
         label = getattr(self, "update_label", None)
         if label is None:
             return
@@ -466,16 +466,27 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         url = str(release.get("html_url") or release.get("url") or "").strip()
         published = str(release.get("published_date") or "").strip()
         current = str(getattr(self, "_local_basalt_version", "") or "").strip()
-        if not latest or not url or not current or not _is_newer_version(latest, current):
+        comparable = bool(_parse_version_nums(latest) and _parse_version_nums(current))
+        if not latest or not current or not comparable:
             label.setVisible(False)
             label.setText("")
             label.setToolTip("")
             return
         date_text = f" ({published} 출시)" if published else ""
-        label.setText(
-            f'<a href="{url}">새 릴리즈 v{latest}{date_text}이 나왔어요 — 업데이트 확인</a>'
-        )
-        tooltip = f"원본 Basalt 저장소의 최신 릴리즈: v{latest}"
+        if _is_newer_version(latest, current):
+            label.setText(
+                f'<a href="{url}">새 릴리즈 v{latest}{date_text}이 나왔어요 — 업데이트 확인</a>' if url
+                else f"새 릴리즈 v{latest}{date_text}이 나왔어요"
+            )
+            tooltip = f"원본 Basalt 저장소의 최신 릴리즈: v{latest}"
+            if published:
+                tooltip += f" (출시일: {published})"
+            label.setToolTip(tooltip)
+            label.setVisible(True)
+            return
+        # 최신 릴리즈와 같거나(또는 로컬이 더 새로우면) 최신 상태로 안내한다.
+        label.setText(f"최신 버전 사용 중 (v{current})")
+        tooltip = f"원본 Basalt 최신 릴리즈: v{latest}"
         if published:
             tooltip += f" (출시일: {published})"
         label.setToolTip(tooltip)
