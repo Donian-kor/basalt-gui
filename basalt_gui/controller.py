@@ -317,6 +317,132 @@ def _basalt_version_payload(host: str, port: int) -> str:
     return _installed_basalt_version()
 
 
+BASALT_RELEASES_REPO = "jesdga95/basalt"
+BASALT_RELEASES_API = (
+    f"https://api.github.com/repos/{BASALT_RELEASES_REPO}/releases/latest"
+)
+
+
+def _parse_version_nums(text) -> tuple:
+    """'0.11.0' / 'v0.11.0'을 비교 가능한 숫자 튜플로 바꾼다(실패 시 빈 튜플)."""
+    cleaned = _clean_basalt_version(text)
+    if not cleaned:
+        return ()
+    parts = []
+    for piece in cleaned.replace("-", ".").split("."):
+        if not piece:
+            break
+        digits = ""
+        for ch in piece:
+            if ch.isdigit():
+                digits += ch
+            else:
+                break
+        if not digits:
+            # 숫자가 아닌 조각이 앞에 오면 더 이상 버전으로 보지 않는다.
+            if parts:
+                break
+            return ()
+        parts.append(int(digits))
+    return tuple(parts)
+
+
+def _is_newer_version(latest: str, current: str) -> bool:
+    """latest가 current보다 새 버전이면 True."""
+    latest_nums = _parse_version_nums(latest)
+    current_nums = _parse_version_nums(current)
+    if not latest_nums or not current_nums:
+        return False
+    size = max(len(latest_nums), len(current_nums))
+    latest_nums = latest_nums + (0,) * (size - len(latest_nums))
+    current_nums = current_nums + (0,) * (size - len(current_nums))
+    return latest_nums > current_nums
+
+
+def _latest_basalt_release_payload() -> dict:
+    """원본 Basalt 저장소의 최신 릴리즈(latest 배지) 정보를 한 번 조회한다."""
+    req = Request(
+        BASALT_RELEASES_API,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "basalt-gui",
+        },
+    )
+    with urlopen(req, timeout=5) as resp:
+        data = json.loads(resp.read().decode("utf-8", "replace"))
+    if not isinstance(data, dict):
+        return {}
+    tag = str(data.get("tag_name") or "").strip()
+    url = str(data.get("html_url") or "").strip()
+    version = _clean_basalt_version(tag)
+    if not tag or not url or not version:
+        return {}
+    return {"tag": tag, "version": version, "url": url}
+
+
+BASALT_RELEASES_REPO = "jesdga95/basalt"
+BASALT_RELEASES_API = (
+    f"https://api.github.com/repos/{BASALT_RELEASES_REPO}/releases/latest"
+)
+
+
+def _parse_version_nums(text) -> tuple:
+    """'0.11.0' / 'v0.11.0'을 비교 가능한 숫자 튜플로 바꾼다(실패 시 빈 튜플)."""
+    cleaned = _clean_basalt_version(text)
+    if not cleaned:
+        return ()
+    parts = []
+    for piece in cleaned.replace("-", ".").split("."):
+        if not piece:
+            break
+        digits = ""
+        for ch in piece:
+            if ch.isdigit():
+                digits += ch
+            else:
+                break
+        if not digits:
+            # 숫자가 아닌 조각이 앞에 오면 더 이상 버전으로 보지 않는다.
+            if parts:
+                break
+            return ()
+        parts.append(int(digits))
+    return tuple(parts)
+
+
+def _is_newer_version(latest: str, current: str) -> bool:
+    """latest가 current보다 새 버전이면 True."""
+    latest_nums = _parse_version_nums(latest)
+    current_nums = _parse_version_nums(current)
+    if not latest_nums or not current_nums:
+        return False
+    size = max(len(latest_nums), len(current_nums))
+    latest_nums = latest_nums + (0,) * (size - len(latest_nums))
+    current_nums = current_nums + (0,) * (size - len(current_nums))
+    return latest_nums > current_nums
+
+
+def _latest_basalt_release_payload() -> dict:
+    """원본 Basalt 저장소의 최신 릴리즈(latest 배지) 정보를 한 번 조회한다."""
+    req = Request(
+        BASALT_RELEASES_API,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "basalt-gui",
+        },
+    )
+    with urlopen(req, timeout=5) as resp:
+        data = json.loads(resp.read().decode("utf-8", "replace"))
+    if not isinstance(data, dict):
+        return {}
+    tag = str(data.get("tag_name") or "").strip()
+    url = str(data.get("html_url") or "").strip()
+    version = _clean_basalt_version(tag)
+    if not tag or not url or not version:
+        return {}
+    return {"tag": tag, "version": version, "url": url}
+
+
 def _console_title() -> str:
     """서버 콘솔(cmd 창)의 타이틀. 보이는 창에서 무엇인지 바로 알 수 있게 쓴다."""
     return "Basalt 서버"
@@ -978,6 +1104,7 @@ class Controller(QObject):
     restored = Signal(object)  # loaded와 같은 dict
     health = Signal(object)
     basalt_version = Signal(str)  # 현재 Basalt 버전("0.7.3" 등, 실패 시 "")
+    release_info = Signal(dict)   # 원본 Basalt 최신 릴리즈 정보(없으면 빈 dict)
     error = Signal(object)     # (종류, 메시지) 튜플
     busy_changed = Signal(bool)
     server_started = Signal(object)  # {"status": "launched", ...} dict
@@ -1014,6 +1141,7 @@ class Controller(QObject):
         self._last_host = "127.0.0.1"  # check()로 확인한 마지막 주소(끄기 검증에 사용)
         self._last_port = 8080
         self._version_busy = False     # 버전 조회 중복 실행 방지
+        self._release_check_busy = False  # 최신 릴리즈 확인 중복 실행 방지
         self._health_busy = False      # 헬스 확인 중복 실행 방지(폴링 간격보다 응답이 느릴 수 있다)
         # 서버 상태 스트림 워커(주소/키가 같으면 다시 만들지 않는다).
         self._streams: list[SseWorker] = []
@@ -1046,6 +1174,10 @@ class Controller(QObject):
         if kind == "version":
             self._version_busy = False
             done_signal.emit(result if isinstance(result, str) else str(result or ""))
+            return
+        if kind == "release":
+            self._release_check_busy = False
+            done_signal.emit(result if isinstance(result, dict) else {})
             return
         if kind == "config_check":
             self._config_check_busy = False
@@ -1086,8 +1218,12 @@ class Controller(QObject):
 
     def _handle_failed(self, kind, msg):
         if kind == "version":
-            # 버전은 표시용 정보라 실패해도 오류 창으로 알리지 않는다.
+            # 버전 표시에 실패해도 오류창은 띄우지 않는다.
             self._version_busy = False
+            return
+        if kind == "release":
+            # 업데이트 확인 실패는 조용히 무시한다(오프라인이어도 정상 사용).
+            self._release_check_busy = False
             return
         if kind in ("save", "restore"):
             self._busy = False
@@ -1131,6 +1267,7 @@ class Controller(QObject):
         self._busy = False
         self._server_busy = False
         self._version_busy = False
+        self._release_check_busy = False
         self._health_busy = False
         # 실행 중인 벤치마크가 있으면 프로세스를 죽이고 끝날 때까지 기다린다.
         if self._bench_worker is not None:
@@ -1290,6 +1427,14 @@ class Controller(QObject):
         self._version_busy = True
         self._submit("version", _basalt_version_payload, self.basalt_version,
                      str(host), int(port))
+        return True
+
+    def fetch_latest_release(self) -> bool:
+        """원본 Basalt 저장소의 최신 릴리즈를 한 번 조회한다(중복 조회 방지)."""
+        if self._release_check_busy:
+            return False
+        self._release_check_busy = True
+        self._submit("release", _latest_basalt_release_payload, self.release_info)
         return True
 
     def check_config(self) -> bool:

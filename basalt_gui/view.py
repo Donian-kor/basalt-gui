@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import config_io
-from .controller import Controller
+from .controller import Controller, _is_newer_version
 from .gpu_plan_dialog import GpuPlanDialog
 from .status_panel import StatusPanelMixin
 from .pricing_dialog import PricingMixin
@@ -144,6 +144,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self._build()
         self._tables_ready = True  # 빌드 중 폭 설정은 저장을(trigger)하지 않는다
         self._connect()
+        self._check_release_once()
         self.ctrl.load()
 
     # -- UI 조립 ------------------------------------------------------------
@@ -176,6 +177,15 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self.version_label.setProperty("hint", "true")
         self.version_label.setAccessibleName("현재 Basalt 버전")
         title_col.addWidget(self.version_label)
+        self.update_label = QLabel("")
+        self.update_label.setProperty("hint", "true")
+        self.update_label.setAccessibleName("Basalt 업데이트 안내")
+        self.update_label.setOpenExternalLinks(True)
+        self.update_label.setVisible(False)
+        title_col.addWidget(self.update_label)
+        self._local_basalt_version = ""
+        self._latest_release = {}
+        self._release_check_done = False
         header_row.addLayout(title_col, 1)
         # 우측: 위 = 경과 시간 + 서버 배지, 아래 = 서버 제어 버튼 줄.
         right_col = QVBoxLayout()
@@ -217,6 +227,9 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         version_signal = getattr(self.ctrl, "basalt_version", None)
         if version_signal is not None:
             version_signal.connect(self._on_basalt_version)
+        release_signal = getattr(self.ctrl, "release_info", None)
+        if release_signal is not None:
+            release_signal.connect(self._on_release_info)
         self.ctrl.error.connect(self._on_error)
         self.ctrl.busy_changed.connect(self._set_busy_ui)
         self.ctrl.server_started.connect(self._on_server_started)
@@ -428,9 +441,45 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         lay.addLayout(row)
         dlg.exec()
 
+    def _check_release_once(self):
+        """프로그램 시작 시 한 번만 원본 Basalt 최신 릴리즈를 확인한다."""
+        if self._release_check_done:
+            return
+        self._release_check_done = True
+        try:
+            self.ctrl.fetch_latest_release()
+        except Exception:  # noqa: BLE001 - 업데이트 확인 실패는 앱 사용을 막지 않는다
+            pass
+
+    def _on_release_info(self, info: dict):
+        """최신 릴리즈 정보를 받아 두고, 필요하면 업데이트 안내를 표시한다."""
+        self._latest_release = info if isinstance(info, dict) else {}
+        self._refresh_update_notice()
+
+    def _refresh_update_notice(self):
+        """현재 버전과 최신 릴리즈를 비교해 새 버전이 있으면 안내를 표시한다."""
+        label = getattr(self, "update_label", None)
+        if label is None:
+            return
+        release = self._latest_release if isinstance(self._latest_release, dict) else {}
+        latest = str(release.get("version") or "").strip()
+        url = str(release.get("html_url") or release.get("url") or "").strip()
+        current = str(getattr(self, "_local_basalt_version", "") or "").strip()
+        if not latest or not url or not current or not _is_newer_version(latest, current):
+            label.setVisible(False)
+            label.setText("")
+            label.setToolTip("")
+            return
+        label.setText(
+            f'<a href="{url}">새 릴리즈 v{latest}이 나왔어요 — 업데이트 확인</a>'
+        )
+        label.setToolTip(f"원본 Basalt 저장소의 최신 릴리즈: v{latest}")
+        label.setVisible(True)
+
     def _on_basalt_version(self, version):
-        """조회한 현재 Basalt 버전을 제목 아래와 상태 헤더 칩에 표시한다."""
+        """조회된 현재 Basalt 버전을 헤더 라벨과 상태 카드 칩에 표시한다."""
         text = str(version or "").strip()
+        self._local_basalt_version = text
         shown = f"Basalt {text}" if text else "Basalt 버전 확인 불가"
         label = getattr(self, "version_label", None)
         if label is not None:
@@ -438,6 +487,8 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         chip = getattr(self, "_version_chip", None)
         if chip is not None:
             chip.setText(f"Basalt {text}" if text else "Basalt -")
+        self._refresh_update_notice()
+
 
     # -- 서버 시작/끄기(기능 2) ---------------------------------------------
     def _editing_default_config(self) -> bool:

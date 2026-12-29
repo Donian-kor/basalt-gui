@@ -940,3 +940,58 @@ class BenchWorkerCleanupTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(controller is not None, "PySide6 ??")
+class TestReleaseCheck(unittest.TestCase):
+    def test_parse_version_nums(self):
+        self.assertEqual(controller._parse_version_nums("v0.11.0"), (0, 11, 0))
+        self.assertEqual(controller._parse_version_nums("0.11.0"), (0, 11, 0))
+        self.assertEqual(controller._parse_version_nums("basalt 0.7.3"), (0, 7, 3))
+        self.assertEqual(controller._parse_version_nums(""), ())
+        self.assertEqual(controller._parse_version_nums("junk"), ())
+
+    def test_is_newer_version(self):
+        self.assertTrue(controller._is_newer_version("v0.12.0", "0.11.0"))
+        self.assertTrue(controller._is_newer_version("0.11.1", "0.11.0"))
+        self.assertFalse(controller._is_newer_version("0.11.0", "0.11.0"))
+        self.assertFalse(controller._is_newer_version("0.10.9", "0.11.0"))
+        self.assertFalse(controller._is_newer_version("", "0.11.0"))
+        self.assertFalse(controller._is_newer_version("v0.11.0", ""))
+
+    def test_latest_release_payload_reads_tag_and_url(self):
+        class _Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return json.dumps({
+                    "tag_name": "v0.12.0",
+                    "html_url": "https://github.com/jesdga95/basalt/releases/tag/v0.12.0",
+                }).encode("utf-8")
+
+        with mock.patch.object(controller, "urlopen", return_value=_Resp()) as m:
+            payload = controller._latest_basalt_release_payload()
+        self.assertEqual(payload["version"], "0.12.0")
+        self.assertEqual(payload["tag"], "v0.12.0")
+        self.assertIn("github.com/jesdga95/basalt/releases/tag/v0.12.0", payload["url"])
+        req = m.call_args.args[0]
+        self.assertIn("/repos/jesdga95/basalt/releases/latest", req.full_url)
+
+    def test_latest_release_payload_empty_on_invalid(self):
+        class _Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return json.dumps({"tag_name": ""}).encode("utf-8")
+
+        with mock.patch.object(controller, "urlopen", return_value=_Resp()):
+            payload = controller._latest_basalt_release_payload()
+        self.assertEqual(payload, {})
