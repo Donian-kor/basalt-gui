@@ -28,7 +28,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .formatters import _fmt_gib, _fmt_int, _fmt_num, _fmt_pct, _usd
+from .dashboard_widgets import (
+    SlotTiles,
+    make_section_card,
+    queue_tone,
+    repolish,
+    set_meter,
+)
+from .formatters import _big, _fmt_gib, _fmt_int, _fmt_num, _fmt_pct, _usd
 from .status_cards import make_metric_card
 from .ui_widgets import _set_button_icon
 from .window_state import (
@@ -104,60 +111,98 @@ class StatusPanelMixin:
         connection_col.addWidget(self.engine_info_label)
         col.addWidget(connection_box)
 
-        # 2) 상단 4 KPI 카드: 톤을 달리해 어디를 봐야 하는지 바로 구분한다.
+        # 2) 상단 4 KPI 카드: 대시보드의 핵심 질문(얼마나 빠른가·컨텍스트가 찼는가)에
+        #    바로 답하는 지표만 큰 숫자로 둔다. 톤으로 네 지표를 빠르게 구분한다.
         metrics = QHBoxLayout()
-        metrics.setSpacing(10)
+        metrics.setSpacing(12)
         self._kpi: dict[str, QLabel] = {}
+        self._kpi_captions: dict[str, QLabel] = {}
         self._kpi_graphs: dict = {}
         for key, title, tooltip, tone, caption, spark_color, use_progress in (
             ("decode", "디코드 속도", "현재 생성 속도(tok/s)",
-             "sky", "실시간 토큰 생성", "#0284C7", False),
+             "sky", "현재 생성 중", "#0284C7", False),
             ("prefill", "프리필 속도", "프롬프트를 읽는 평균 속도(tok/s)",
-             "green", "프롬프트 처리량", "#15803D", False),
+             "green", "프롬프트 읽기", "#15803D", False),
             ("ttft", "첫토큰 (TTFT)", "요청 처리 시작 후 첫 토큰까지 걸린 시간(초)",
-             "slate", "첫 토큰까지 소요", None, False),
+             "slate", "첫 응답까지", None, False),
             ("context", "컨텍스트 사용량", "현재 컨텍스트 사용량 / 최대값",
              "amber", "사용량 / 최대값", None, True),
         ):
             box, value, spark, bar = make_metric_card(
                 title, tooltip, tone, caption, spark_color=spark_color,
                 progress=use_progress)
+            box.setAccessibleName(title)
             self._kpi[key] = value
+            caption_label = box.findChild(QLabel, "kpiCaption")
+            if caption_label is not None:
+                self._kpi_captions[key] = caption_label
             if spark is not None:
                 self._kpi_graphs[key] = spark
             if bar is not None:
                 self._kpi_context_bar = bar
+                bar.setProperty("tone", "amber")
             metrics.addWidget(box, 1)
         col.addLayout(metrics)
 
-        # 2b) 보조 지표 스트립: Stitch Light의 첫토큰·컨텍스트·활성/대기열 요약.
+        # 2b) 보조 지표 스트립: 의미가 같은 것끼리(메모리·요청·누적 사용량) 묶고
+        #     그룹 사이에 구분선을 넣어 7개 숫자가 한 덩어리로 보이지 않게 한다.
         strip = QFrame()
         strip.setProperty("summaryStrip", "true")
         strip_lay = QHBoxLayout(strip)
-        strip_lay.setContentsMargins(14, 8, 14, 8)
+        strip_lay.setContentsMargins(16, 10, 16, 10)
         strip_lay.setSpacing(18)
 
-        def _summary_item(caption_text: str):
-            item = QWidget()
-            item_col = QVBoxLayout(item)
-            item_col.setContentsMargins(0, 0, 0, 0)
-            item_col.setSpacing(2)
-            cap = QLabel(caption_text)
-            cap.setProperty("summaryLabel", "true")
-            item_col.addWidget(cap)
-            val = QLabel("-")
-            val.setProperty("summaryValue", "true")
-            item_col.addWidget(val)
-            strip_lay.addWidget(item, 1)
-            return val
+        def _summary_group(title_text: str, specs):
+            group = QWidget()
+            group_col = QVBoxLayout(group)
+            group_col.setContentsMargins(0, 0, 0, 0)
+            group_col.setSpacing(4)
+            title_label = QLabel(title_text)
+            title_label.setProperty("summaryGroup", "true")
+            group_col.addWidget(title_label)
+            row = QHBoxLayout()
+            row.setSpacing(20)
+            values = {}
+            for key, caption_text in specs:
+                item = QWidget()
+                item_col = QVBoxLayout(item)
+                item_col.setContentsMargins(0, 0, 0, 0)
+                item_col.setSpacing(1)
+                cap = QLabel(caption_text)
+                cap.setProperty("summaryLabel", "true")
+                item_col.addWidget(cap)
+                val = QLabel("-")
+                val.setProperty("summaryValue", "true")
+                item_col.addWidget(val)
+                row.addWidget(item, 1)
+                values[key] = val
+            group_col.addLayout(row)
+            return group, values
 
-        self._summary_vram = _summary_item("전문가 VRAM")
-        self._summary_ssd = _summary_item("SSD 전문가")
-        self._summary_active = _summary_item("활성 슬롯")
-        self._summary_queue = _summary_item("대기열")
-        self._summary_conversation = _summary_item("대화 캐시")
-        self._summary_tokens = _summary_item("누적 토큰")
-        self._summary_cost = _summary_item("누적 비용")
+        def _summary_divider():
+            line = QFrame()
+            line.setProperty("divider", "true")
+            line.setFixedWidth(1)
+            return line
+
+        mem_group, mem = _summary_group(
+            "메모리", [("vram", "전문가 VRAM"), ("ssd", "SSD 전문가"),
+                      ("conversation", "대화 캐시")])
+        req_group, req = _summary_group(
+            "요청", [("active", "활성 슬롯"), ("queue", "대기열")])
+        use_group, use = _summary_group(
+            "누적 사용량", [("tokens", "누적 토큰"), ("cost", "누적 비용")])
+        for group in (mem_group, req_group, use_group):
+            strip_lay.addWidget(group, 2 if group is mem_group else 1)
+        strip_lay.insertWidget(1, _summary_divider())
+        strip_lay.insertWidget(3, _summary_divider())
+        self._summary_vram = mem["vram"]
+        self._summary_ssd = mem["ssd"]
+        self._summary_conversation = mem["conversation"]
+        self._summary_active = req["active"]
+        self._summary_queue = req["queue"]
+        self._summary_tokens = use["tokens"]
+        self._summary_cost = use["cost"]
         col.addWidget(strip)
 
         # 3) 위아래 스플리터: 위 = 대시보드(스크롤), 아래 = 로그.
@@ -203,26 +248,15 @@ class StatusPanelMixin:
             header.sectionResized.connect(self._on_table_resized)
             return table
 
-        # 3b) 슬롯+하드웨어를 한 카드에 위·아래로 통합한다.
-        system_card = QFrame()
-        system_card.setProperty("tableCard", "true")
-        system_col = QVBoxLayout(system_card)
-        system_col.setContentsMargins(10, 6, 10, 3)
-        system_col.setSpacing(6)
-
-        slot_head = QHBoxLayout()
-        slot_head.setSpacing(8)
-        slot_title = QLabel("슬롯")
-        slot_title.setProperty("strong", "true")
-        slot_head.addWidget(slot_title)
-        slot_head.addStretch(1)
-        self._slots_total_label = QLabel("Total: 0 slots")
-        self._slots_total_label.setProperty("sectionHint", "true")
-        slot_head.addWidget(self._slots_total_label)
-        system_col.addLayout(slot_head)
+        # 3b) 슬롯 카드: 한눈에 보는 타일(위) → 자세한 표(아래) 순서로 둔다.
+        slots_card, slots_col, self._slots_total_label = make_section_card(
+            "슬롯", "총 0개")
+        self._slot_tiles = SlotTiles()
+        slots_col.addWidget(self._slot_tiles)
         self.slots_table = _make_table(
             ["슬롯", "상태", "생성 중", "컨텍스트", "출력 토큰",
              "tok/s", "MTP (수락/제안)", "전문가 VRAM 적중"], "slots")
+        self.slots_table.setAccessibleName("슬롯 상세 표")
         hit_header = self.slots_table.horizontalHeaderItem(7)
         if hit_header is not None:
             hit_header.setToolTip(
@@ -233,44 +267,26 @@ class StatusPanelMixin:
         # 슬롯 표는 행 높이와 최대 높이를 낮춰 카드 세로 공간을 절반 정도로 줄인다(3행만 보이고 나머지는 스크롤).
         self.slots_table.verticalHeader().setDefaultSectionSize(25)
         self.slots_table.horizontalHeader().setFixedHeight(28)
-        self.slots_table.setMaximumHeight(28 + 25 * 2)
-        system_col.addWidget(self.slots_table)
+        self.slots_table.setFixedHeight(28 + 25 * 2)
+        slots_col.addWidget(self.slots_table)
+        inner_col.addWidget(slots_card)
 
-        separator = QFrame()
-        separator.setProperty("separator", "true")
-        separator.setFixedHeight(1)
-        system_col.addWidget(separator)
-
-        hw_head = QHBoxLayout()
-        hw_head.setSpacing(8)
-        hw_title = QLabel("하드웨어")
-        hw_title.setProperty("strong", "true")
-        hw_head.addWidget(hw_title)
-        hw_head.addStretch(1)
-        hw_hint = QLabel("1s poll")
-        hw_hint.setProperty("sectionHint", "true")
-        hw_head.addWidget(hw_hint)
-        system_col.addLayout(hw_head)
+        # 3c) 하드웨어 카드: 제목 옆에 지금 상태를 한 줄로 요약한다.
+        hw_card, hw_col, self._hw_hint = make_section_card(
+            "하드웨어", "1초마다 갱신")
         self.hw_table = _make_table(
             ["기기", "사용량", "온도", "전력", "메모리", "대역폭", "비고"], "hw")
+        self.hw_table.setAccessibleName("하드웨어 상세 표")
         # 하드웨어 표는 행 수만큼만 높이를 잡아 아래쪽 빈 여백을 줄인다(최대 5행).
-        self.hw_table.setMaximumHeight(28 + 26 * 2 + 14)
-        system_col.addWidget(self.hw_table)
-        inner_col.addWidget(system_card)
+        self.hw_table.setFixedHeight(28 + 26 * 2 + 14)
+        hw_col.addWidget(self.hw_table)
+        inner_col.addWidget(hw_card)
 
-        # 3c) 최근 요청 기록 표만 카드 가운데에 둔다(별도 헤더 줄 없음).
-        req_card = QFrame()
-        req_card.setProperty("tableCard", "true")
-        # 창이 커져도 카드가 세로로 늘어나 제목-표 간격이 벌어지지 않게 한다.
+        # 3d) 최근 요청 카드: 창이 커져도 카드가 세로로 늘어나지 않게 고정한다.
+        req_card, req_col, self._req_hint = make_section_card(
+            "최근 요청", "최근 5건")
         req_card.setSizePolicy(QSizePolicy.Policy.Preferred,
                                QSizePolicy.Policy.Fixed)
-        req_col = QVBoxLayout(req_card)
-        req_col.setContentsMargins(10, 4, 10, 4)
-        req_col.setSpacing(2)
-        req_title = QLabel("최근 요청 기록")
-        req_title.setProperty("strong", "true")
-        req_title.setFixedHeight(18)
-        req_col.addWidget(req_title)
         self.req_table = _make_table(
             ["id", "엔드포인트", "슬롯", "소요", "프롬프트", "출력", "속도",
              "첫토큰 (TTFT)", "재사용", "읽기 속도", "전문가 적중", "MTP"], "req")
@@ -291,10 +307,9 @@ class StatusPanelMixin:
             _h = self.req_table.horizontalHeaderItem(_c)
             if _h is not None:
                 _h.setToolTip(_tip)
-        # 헤더 + 5행(26px) 높이로 고정 → 5행 초과분은 세로 스크롤
-        self.req_table.setMaximumHeight(28 + 5 * 26)
+        # 헤더 + 최대 5행(26px) 높이로 고정 → 5행 초과분은 세로 스크롤
+        self.req_table.setFixedHeight(28 + 5 * 26)
         self.req_table.setAccessibleName("최근 요청 기록")
-
         req_col.addWidget(self.req_table, 1)
         inner_col.addWidget(req_card)
 
@@ -611,15 +626,16 @@ class StatusPanelMixin:
             kv_text = (f" · KV {_fmt_int(kv_used)}"
                        + (f"/{_fmt_int(kv_cap)}" if isinstance(kv_cap, int) and not isinstance(kv_cap, bool) else ""))
         preempted = live.get("preempted")
-        preempt_text = (f" · 선점 {int(preempted)}"
+        preempt_text = (f"선점 {int(preempted)}"
                         if isinstance(preempted, int) and not isinstance(preempted, bool) and preempted > 0 else "")
-        self.engine_info_label.setText(
-            f"컨텍스트 한도 {_fmt_int(engine.get('max_context'))} · "
-            f"슬롯 {_fmt_int(live_slots.get('active'))}/"
-            f"{_fmt_int(live_slots.get('total'))} 활성 · "
-            f"대기열 {_fmt_int(live_slots.get('queue_depth'))}"
-            f"{preempt_text}{kv_text} · "
-            f"단계 {live.get('phase') or '-'}")
+        # 슬롯 수·대기열은 바로 아래 요약 스트립과 겹치므로 헤더에는 컨텍스트·KV·단계만 둔다.
+        engine_parts = [f"컨텍스트 {_fmt_int(engine.get('max_context'))} 토큰"]
+        if kv_text:
+            engine_parts.append(kv_text.replace(" · ", "", 1).strip())
+        if preempt_text:
+            engine_parts.append(preempt_text)
+        engine_parts.append(f"단계 {live.get('phase') or '-'}")
+        self.engine_info_label.setText(" · ".join(engine_parts))
 
         # KPI 4종: 디코드·프리필·첫토큰·컨텍스트(Stitch Light 순서).
         tok_s = live.get("tok_s")
@@ -627,8 +643,10 @@ class StatusPanelMixin:
         spill = engine.get("spill") or {}
         expert_slots = engine.get("expert_slots")
         total_experts = spill.get("total")
-        self._kpi["decode"].setText(f"{_fmt_num(tok_s)} tok/s")
-        self._kpi["prefill"].setText(f"{_fmt_num(prefill)} tok/s")
+        self._kpi["decode"].setText(
+            f"{_fmt_num(tok_s)} tok/s" if tok_s is not None else "-")
+        self._kpi["prefill"].setText(
+            f"{_fmt_num(prefill)} tok/s" if prefill is not None else "-")
         kpi_graphs = getattr(self, "_kpi_graphs", {}) or {}
         if "decode" in kpi_graphs:
             kpi_graphs["decode"].push(tok_s)
@@ -657,21 +675,45 @@ class StatusPanelMixin:
         except (TypeError, ValueError, ZeroDivisionError):
             ctx_pct = 0
         self._kpi["ttft"].setText(f"{_fmt_num(ttft)}초" if ttft is not None else "-")
-        self._kpi["context"].setText(
-            f"{_fmt_int(ctx_used)} / {_fmt_int(ctx_max)} ({ctx_pct}%)")
+        # 컨텍스트 KPI는 큰 퍼센트 하나만 보여 주고, 실제 토큰 수는 캡션·툴팁에 둔다.
+        if ctx_used is None or not ctx_max:
+            self._kpi["context"].setText("-")
+        else:
+            self._kpi["context"].setText(f"{ctx_pct}%")
+        context_caption = getattr(self, "_kpi_captions", {}).get("context")
+        if context_caption is not None:
+            if ctx_used is None or not ctx_max:
+                context_caption.setText("사용량 / 최대값")
+            else:
+                context_caption.setText(
+                    f"{_fmt_int(ctx_used)} / {_fmt_int(ctx_max)} 토큰")
         context_bar = getattr(self, "_kpi_context_bar", None)
         if context_bar is not None:
-            context_bar.setValue(ctx_pct)
+            set_meter(context_bar, ctx_pct)
 
         # 보조 스트립: 전문가 VRAM·SSD·활성 슬롯·대기열·누적 토큰·누적 비용.
         if hasattr(self, "_summary_vram"):
-            self._summary_vram.setText(
-                f"{_fmt_int(expert_slots)} / {_fmt_int(total_experts)}")
+            vram_text = f"{_fmt_int(expert_slots)} / {_fmt_int(total_experts)}"
+            vram_tip = "VRAM에 올라간 전문가 수 / 전체 전문가 수"
+            try:
+                if total_experts and expert_slots is not None:
+                    vram_pct = round(float(expert_slots) / float(total_experts) * 100)
+                    vram_text = f"{vram_text} ({vram_pct}%)"
+                    vram_tip += f"\nVRAM 적재율: {vram_pct}%"
+            except (TypeError, ValueError, ZeroDivisionError):
+                pass
+            self._summary_vram.setText(vram_text)
+            self._summary_vram.setToolTip(vram_tip)
             self._summary_ssd.setText(_fmt_int(spill.get("experts")))
+            self._summary_ssd.setToolTip("VRAM에 다 올라가지 못해 SSD에서 읽는 전문가 수")
             self._summary_active.setText(
                 f"{_fmt_int(live_slots.get('active'))}/"
                 f"{_fmt_int(live_slots.get('total'))}")
-            self._summary_queue.setText(_fmt_int(live_slots.get("queue_depth")))
+            self._summary_active.setToolTip("지금 사용 중인 슬롯 / 전체 슬롯")
+            queue_depth = live_slots.get("queue_depth")
+            self._summary_queue.setText(_fmt_int(queue_depth))
+            self._summary_queue.setToolTip("처리 순서를 기다리는 요청 수")
+            repolish(self._summary_queue, "tone", queue_tone(queue_depth))
             if hasattr(self, "_summary_conversation"):
                 # 0.9.0: 대화 캐시(파킹된 대화 수·보관 바이트)를 요약한다. 자세한 값은 툴팁에.
                 conv = data.get("conversation") or {}
@@ -697,7 +739,9 @@ class StatusPanelMixin:
                                 + float(totals.get("written") or 0))
             except (TypeError, ValueError):
                 total_tokens = 0
-            self._summary_tokens.setText(_fmt_int(total_tokens))
+            # 큰 누적 숫자는 축약해 한눈에 읽고, 정확한 값은 툴팁에 남긴다.
+            self._summary_tokens.setText(_big(total_tokens))
+            self._summary_tokens.setToolTip(f"{_fmt_int(total_tokens)} 토큰")
             try:
                 total_cost = float(totals.get("cost_usd") or 0)
             except (TypeError, ValueError):
@@ -719,6 +763,18 @@ class StatusPanelMixin:
         """최근 요청 20건을 표로 채운다(웹 UI의 최근 요청 표와 같은 정보)."""
         rows = [r for r in requests if isinstance(r, dict)][:20]
         self.req_table.setRowCount(len(rows))
+        self.req_table.setFixedHeight(28 + 26 * min(max(1, len(rows)), 5))
+        # 카드 제목 옆에 건수와 평균 소요 시간을 요약한다(표를 읽기 전에 규모 파악).
+        hint = getattr(self, "_req_hint", None)
+        if hint is not None:
+            durations = [float(r["duration_s"]) for r in rows
+                         if isinstance(r.get("duration_s"), (int, float))
+                         and not isinstance(r.get("duration_s"), bool)]
+            if rows:
+                avg = f" · 평균 {_fmt_num(sum(durations) / len(durations))}초" if durations else ""
+                hint.setText(f"{len(rows)}건{avg}")
+            else:
+                hint.setText("기록 없음")
         for i, r in enumerate(rows):
             duration = r.get("duration_s")
             speed = r.get("decode_tok_s")
@@ -753,7 +809,14 @@ class StatusPanelMixin:
                     self.req_table.setItem(i, c, item)
                 else:
                     item.setText(text)
-                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                # 텍스트(엔드포인트)는 왼쪽, 숫자는 오른쪽 정렬해 자리를 맞춘다.
+                if c == 1:
+                    align = Qt.AlignmentFlag.AlignLeft
+                elif c in (0, 2):
+                    align = Qt.AlignmentFlag.AlignHCenter
+                else:
+                    align = Qt.AlignmentFlag.AlignRight
+                item.setTextAlignment(align | Qt.AlignmentFlag.AlignVCenter)
 
     # 슬롯 상태 영어→한글(웹 UI slotWord/WORD와 동일: 모르는 값은 원문 그대로).
     _SLOT_STATE_KO = {"idle": "대기", "processing": "생성 중",
@@ -807,8 +870,31 @@ class StatusPanelMixin:
             f"읽기 {_fmt_num(hw.get('disk_read_mb'))} MB/s", "-",
         ])
         self.hw_table.setRowCount(len(rows))
-        self.hw_table.setMaximumHeight(
+        self.hw_table.setFixedHeight(
             28 + 26 * min(max(1, len(rows)), 5) + 14)
+        # 카드 힌트에 GPU 사용률·VRAM·CPU를 한 줄로 요약한다.
+        hint = getattr(self, "_hw_hint", None)
+        if hint is not None:
+            parts = []
+            gpus = [g for g in (hw.get("gpus") or []) if isinstance(g, dict)]
+            if gpus:
+                utils = [float(g["util"]) for g in gpus
+                         if isinstance(g.get("util"), (int, float))
+                         and not isinstance(g.get("util"), bool)]
+                if utils:
+                    parts.append(f"GPU 최대 {max(utils):.0f}%")
+                used = sum(float(g.get("mem_used") or 0) for g in gpus)
+                total = sum(float(g.get("mem_total") or 0) for g in gpus)
+                if total > 0:
+                    parts.append(f"VRAM {_fmt_gib(used)}/{_fmt_gib(total)} GiB")
+                temps = [float(g["temp"]) for g in gpus
+                         if isinstance(g.get("temp"), (int, float))
+                         and not isinstance(g.get("temp"), bool)]
+                if temps:
+                    parts.append(f"최고 {max(temps):.0f}°C")
+            if isinstance(hw.get("cpu"), (int, float)) and not isinstance(hw.get("cpu"), bool):
+                parts.append(f"CPU {hw['cpu']:.0f}%")
+            hint.setText(" · ".join(parts) if parts else "1초마다 갱신")
         for i, values in enumerate(rows):
             for c, text in enumerate(values):
                 item = self.hw_table.item(i, c)
@@ -817,18 +903,23 @@ class StatusPanelMixin:
                     self.hw_table.setItem(i, c, item)
                 else:
                     item.setText(text)
-                item.setTextAlignment(
-                    Qt.AlignmentFlag.AlignLeft if c in (0, 6)
-                    else Qt.AlignmentFlag.AlignCenter)
+                if c in (0, 6):
+                    align = Qt.AlignmentFlag.AlignLeft
+                else:
+                    align = Qt.AlignmentFlag.AlignRight
+                item.setTextAlignment(align | Qt.AlignmentFlag.AlignVCenter)
 
     def _render_slots(self, slots: list):
         """슬롯 표를 채운다(상태 배지 색 + tok/s 강조)."""
         rows = [s for s in slots if isinstance(s, dict)]
         self.slots_table.setRowCount(len(rows))
         # 보이는 행 수만큼만 높이를 잡아 빈 세로 공간을 만들지 않는다(최대 3행).
-        self.slots_table.setMaximumHeight(28 + 25 * min(max(1, len(rows)), 3))
+        self.slots_table.setFixedHeight(28 + 25 * min(max(1, len(rows)), 3))
         if hasattr(self, "_slots_total_label"):
-            self._slots_total_label.setText(f"Total: {len(rows)} slots")
+            self._slots_total_label.setText(f"총 {len(rows)}개")
+        tiles = getattr(self, "_slot_tiles", None)
+        if tiles is not None:
+            tiles.update_slots(rows, self._SLOT_STATE_KO)
         state_style = {
             "생성 중": ("#166534", "#DCFCE7"),
             "읽는 중": ("#92400E", "#FEF3C7"),
@@ -870,7 +961,11 @@ class StatusPanelMixin:
                     self.slots_table.setItem(i, c, item)
                 else:
                     item.setText(text)
-                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                if c in (0, 1, 2):
+                    align = Qt.AlignmentFlag.AlignHCenter
+                else:
+                    align = Qt.AlignmentFlag.AlignRight
+                item.setTextAlignment(align | Qt.AlignmentFlag.AlignVCenter)
                 if c == 1:
                     if state_ko in state_style:
                         fg, bg = state_style[state_ko]

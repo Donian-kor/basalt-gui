@@ -194,10 +194,48 @@ QFrame[summaryStrip="true"] {{
 }}
 QLabel[summaryLabel="true"] {{ color: #64748B; font-size: 9pt; font-weight: 600; }}
 QLabel[summaryValue="true"] {{ color: #0F172A; font-size: 13pt; font-weight: 700; }}
+QLabel[summaryValue="true"][tone="amber"] {{ color: #B45309; }}
+QLabel[summaryValue="true"][tone="red"] {{ color: #B91C1C; }}
+QLabel[summaryGroup="true"] {{
+    color: #94A3B8; font-size: 8pt; font-weight: 700; padding: 0px 0px 2px 0px;
+}}
 QProgressBar {{
     border: none; background-color: #E2E8F0; border-radius: 4px; height: 8px;
 }}
-QProgressBar::chunk {{ background-color: #F59E0B; border-radius: 4px; }}
+QProgressBar::chunk {{ background-color: #4F46E5; border-radius: 4px; }}
+QProgressBar[tone="primary"]::chunk {{ background-color: #4F46E5; }}
+QProgressBar[tone="sky"]::chunk {{ background-color: #0284C7; }}
+QProgressBar[tone="green"]::chunk {{ background-color: #15803D; }}
+QProgressBar[tone="amber"]::chunk {{ background-color: #D97706; }}
+QProgressBar[tone="red"]::chunk {{ background-color: #DC2626; }}
+QProgressBar[tone="violet"]::chunk {{ background-color: #7C3AED; }}
+QProgressBar[tone="muted"]::chunk {{ background-color: #CBD5E1; }}
+/* 대시보드 섹션 카드: 제목·힌트·내용을 카드 하나로 묶어 근접성 유지 */
+QFrame[dashCard="true"] {{
+    background-color: {C_CARD};
+    border: 1px solid #E8EEF5;
+    border-radius: 12px;
+}}
+QLabel[cardTitle="true"] {{ color: #0F172A; font-size: 11pt; font-weight: 700; }}
+QLabel[cardHint="true"] {{ color: #64748B; font-size: 9pt; }}
+/* 슬롯 타일: 표를 읽지 않아도 상태·컨텍스트가 한눈에 보임 */
+QFrame[slotTile="true"] {{
+    background-color: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 9px;
+}}
+QLabel[slotName="true"] {{ color: #334155; font-size: 9pt; font-weight: 700; }}
+QLabel[slotMeta="true"] {{ color: #64748B; font-size: 9pt; }}
+QLabel[slotValue="true"] {{ color: #0F172A; font-size: 12pt; font-weight: 700; }}
+QLabel[slotState="true"] {{
+    border-radius: 8px; padding: 2px 8px; font-size: 8pt; font-weight: 700;
+}}
+QLabel[slotState="true"][tone="green"] {{ color: #166534; background-color: #DCFCE7; }}
+QLabel[slotState="true"][tone="amber"] {{ color: #92400E; background-color: #FEF3C7; }}
+QLabel[slotState="true"][tone="blue"] {{ color: #1E40AF; background-color: #DBEAFE; }}
+QLabel[slotState="true"][tone="orange"] {{ color: #9A3412; background-color: #FFEDD5; }}
+QLabel[slotState="true"][tone="violet"] {{ color: #6B21A8; background-color: #F3E8FF; }}
+QLabel[slotState="true"][tone="slate"] {{ color: #475569; background-color: #F1F5F9; }}
 /* 카드의 '항목: 값' 한 줄 — 값이 바로 옆에 붙고 크게 읽힌다 */
 QLabel[cardLabel="true"] {{ color: #475569; font-size: 11pt; }}
 QLabel[cardValue="true"] {{ color: #0F172A; font-size: 12pt; font-weight: 700; }}

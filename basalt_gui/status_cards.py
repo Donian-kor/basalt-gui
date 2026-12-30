@@ -78,5 +78,6 @@ def make_metric_card(title: str, tooltip: str, tone: str = "indigo",
     if caption:
         caption_label = QLabel(caption)
         caption_label.setProperty("kpiCaption", "true")
+        caption_label.setObjectName("kpiCaption")
         col.addWidget(caption_label)
     return box, value, spark, bar
