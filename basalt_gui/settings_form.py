@@ -209,7 +209,12 @@ class SettingsFormMixin:
                    if self._is_reference_machine() else "공식 기본값을 넣습니다.")
         for name, key, tip in ((opt_name, "opt", opt_tip),
                               ("메모리 여유", "lean",
-                               "속도를 내려주는 대신 VRAM/RAM을 가장 아끼는 값으로 넣습니다.")):
+                               "속도를 내려주는 대신 VRAM/RAM을 가장 아끼는 값으로 넣습니다."),
+                              ("엔진 기본값", "engine",
+                               "모델 파일은 그대로 두고, LoRA·메모리·품질·서버 설정을\n"
+                               "Basalt 엔진 기본값으로 되돌립니다.\n"
+                               "엔진이 직접 고르는 항목(auto·모델별 값)은 설정에서 지웁니다.\n"
+                               "저장 전까지는 파일에 쓰이지 않습니다.")):
             btn = QPushButton(name)
             btn.setProperty("flat", "true")
             btn.setToolTip(tip)
@@ -502,6 +507,10 @@ class SettingsFormMixin:
             touched = set()
             self._touched_paths = touched
         touched.add(path)
+        # 엔진 기본값 프리셋으로 지우기로 한 항목을 사용자가 다시 고치면 지우지 않고 저장한다.
+        removed = getattr(self, "_preset_removed", None)
+        if removed:
+            removed.discard(path)
 
     def _watch_field_changes(self, w: QWidget, path=None):
         """입력 위젯의 값이 바뀔 때마다 변경 표시(changed 속성)를 갱신한다."""
@@ -960,6 +969,10 @@ class SettingsFormMixin:
                 val = round(w.value(), 2)
             else:
                 val = w.value()
+            if f.path in getattr(self, "_preset_removed", ()):
+                # 엔진 기본값 프리셋: 엔진이 직접 고르는 항목은 키 자체를 지운다.
+                config_io.pop_path(cfg, f.path)
+                continue
             if f.path == KV_POOL_PATH:
                 val = _kv_pool_value(val)
                 if val == "":
@@ -1036,7 +1049,10 @@ class SettingsFormMixin:
         self.statusBar().showMessage(f"{f.label} ← 추천값 {value}", 3000)
 
     def _apply_preset(self, which: str):
-        if which == "opt":
+        if which == "engine":
+            src = config_io.ENGINE_DEFAULTS
+            name = "엔진 기본값"
+        elif which == "opt":
             if self._is_reference_machine():
                 src = config_io.MACHINE_OPTIMAL
                 name = f"이 PC 최적 ({REFERENCE_SPEC_TEXT})"
@@ -1055,9 +1071,22 @@ class SettingsFormMixin:
                 ("models", 0, "max-running"): 1,
             }
             name = "메모리 여유 우선"
+        removed: set[tuple] = set()
         for f in FIELDS:
-            if f.path in src:
-                self._set_widget(self.inputs[f.path], f, src[f.path])
+            if f.path not in src:
+                continue
+            val = src[f.path]
+            if val is config_io.REMOVE_KEY:
+                self._set_widget(self.inputs[f.path], f, None)
+                removed.add(f.path)
+            else:
+                self._set_widget(self.inputs[f.path], f, val)
+                if which == "engine" and f.path not in self._orig_paths:
+                    # 원래 파일에 없던 항목은 기본값과 같아도 키를 새로 넣지 않는다.
+                    removed.add(f.path)
+        self._preset_removed = removed
+        if hasattr(self, "_refresh_field_marks"):
+            self._refresh_field_marks()
         self.statusBar().showMessage(f"프리셋 적용: {name} (저장은 아직 안 됨)", 5000)
 
     def _on_browse(self):

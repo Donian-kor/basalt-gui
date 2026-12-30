@@ -83,6 +83,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self._last_good_path = path
         self._orig_paths: set[tuple] = set()   # 로드된 파일에 원래 있던 경로들
         self._touched_paths: set[tuple] = set()  # 사용자가 직접 손댄 항목
+        self._preset_removed: set[tuple] = set()  # 엔진 기본값 프리셋으로 지우기로 한 경로
         self._loading_form = False             # 로드 중 프로그램적으로 채우는 중
         self.clamped: dict[tuple, object] = {}  # 범위 밖이라 자동 조정된 원래값
         self._unknown_combo: dict[tuple, str] = {}  # 선택지에 없던 콤보 값
@@ -272,6 +273,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self.path_edit.setText(self.path)
         self._remember_orig_paths(self.cfg)
         self._touched_paths = set()
+        self._preset_removed = set()
         self.clamped = {}
         self._unknown_combo = {}
         self._loading_form = True
@@ -808,6 +810,9 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         """필드값이 마지막으로 불러온/저장한 값과 다른지."""
         if f.path not in self.inputs:
             return False
+        if f.path in getattr(self, "_preset_removed", ()):
+            # 엔진 기본값 프리셋: 설정 파일에 키가 남아 있으면 저장 때 지워진다.
+            return config_io.has_path(self.cfg, f.path)
         val = self._value(f.path)
         # _gather에서 파일에 쓰지 않는 '원래 없던 중립값'은 변경으로 세지 않는다.
         if self._missing_value_is_neutral(f):
@@ -835,7 +840,10 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         for f in FIELDS:
             if self._field_is_changed(f):
                 before = config_io.get_path(self.cfg, f.path)
-                lines.append(f"{f.path[-1]}: {before} → {self._value(f.path)}")
+                if f.path in getattr(self, "_preset_removed", ()):
+                    lines.append(f"{f.path[-1]}: {before} → 지움(엔진 기본값)")
+                else:
+                    lines.append(f"{f.path[-1]}: {before} → {self._value(f.path)}")
         return lines
 
     def _on_save(self):
@@ -915,6 +923,7 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         # 남겨 두면 다음 저장 때도 같은 '자동 조정됨' 줄이 변경으로 다시 떠오른다.
         self.clamped = {}
         self._touched_paths = set()
+        self._preset_removed = set()
         self._refresh_field_marks()
         close_after_save = self._close_after_save
         self._close_after_save = False

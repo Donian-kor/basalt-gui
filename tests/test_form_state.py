@@ -222,6 +222,75 @@ class MissingFieldStateTest(unittest.TestCase):
         self.assertTrue(any("max-running" in d for d in form._check_dirty()))
         self.assertEqual(form._gather()["models"][0]["max-running"], 1)
 
+    def test_engine_default_preset_restores_values_and_removes_auto_keys(self):
+        cfg = {
+            "models": [{
+                "model": "models/test.basalt",
+                "adapter": {"file": "adapters/a.gguf", "scale": 0.8},
+                "kv": "nvfp4",
+                "max-context": 212992,
+                "kv-pool": "full",
+                "temperature": 0.7,
+                "vision": "dynamic",
+                "grammar": False,
+            }],
+            "engine": {
+                "ram-reserve-mib": 4096,
+                "stall-seconds": 300,
+                "pool-workers": 8,
+                "prefill-cpu-share": 0.5,
+                "ple-io": "ram",
+                "mmap-experts": True,
+                "vram-reserve-mib": 700,
+            },
+            "server": {"host": "0.0.0.0", "port": 9000, "queue-timeout": 30.0},
+        }
+        form = _Form(cfg)
+        form._apply_preset("engine")
+        gathered = form._gather()
+        model = gathered["models"][0]
+        self.assertEqual(model["model"], "models/test.basalt")
+        # 엔진이 직접 고르는 항목은 키를 지운다.
+        for key in ("adapter", "kv-pool", "temperature"):
+            self.assertNotIn(key, model)
+        self.assertNotIn("vram-reserve-mib", gathered["engine"])
+        # 명시적 기본값으로 되돌린다.
+        self.assertEqual(model["kv"], "fp16")
+        self.assertEqual(model["max-context"], 8192)
+        self.assertEqual(model["vision"], "off")
+        self.assertIs(model["grammar"], True)
+        self.assertEqual(gathered["engine"]["ram-reserve-mib"], 2048)
+        self.assertEqual(gathered["engine"]["stall-seconds"], 60)
+        self.assertEqual(gathered["engine"]["prefill-cpu-share"], 0.6)
+        self.assertEqual(gathered["engine"]["ple-io"], "direct")
+        self.assertIs(gathered["engine"]["mmap-experts"], False)
+        self.assertEqual(gathered["server"]["host"], "127.0.0.1")
+        self.assertEqual(gathered["server"]["port"], 8080)
+        self.assertEqual(gathered["server"]["queue-timeout"], 0.0)
+        # 원래 파일에 없던 키는 기본값이어도 새로 넣지 않는다.
+        for key in ("pool-affinity", "no-prompt-split", "checkpoint-pool-mib"):
+            self.assertNotIn(key, gathered["engine"])
+        for key in ("max-queue", "log-colors", "open"):
+            self.assertNotIn(key, gathered["server"])
+        dirty = form._check_dirty()
+        self.assertTrue(any("adapter" in d and "지움" in d for d in dirty), dirty)
+
+    def test_engine_default_preset_then_user_edit_is_saved(self):
+        cfg = self._min_cfg()
+        cfg["models"][0]["adapter"] = "adapters/a.gguf"
+        cfg["engine"]["pool-workers"] = 4
+        form = _Form(cfg)
+        form._apply_preset("engine")
+        self.assertNotIn("pool-workers", form._gather()["engine"])
+        # 프리셋 뒤 사용자가 다시 고치면 그 항목은 기본값으로 지우지 않고 저장한다.
+        form.inputs[("models", 0, "adapter")].setText("adapters/b.gguf")
+        form.inputs[("engine", "pool-workers")].setValue(2)
+        gathered = form._gather()
+        self.assertEqual(gathered["models"][0]["adapter"], "adapters/b.gguf")
+        self.assertEqual(gathered["engine"]["pool-workers"], 2)
+        # 손대지 않은 다른 항목은 여전히 파일에 없던 키를 새로 넣지 않는다.
+        self.assertNotIn("mmap-experts", gathered["engine"])
+
 
 @unittest.skipUnless(view is not None, "PySide6 없음")
 class SavedStateTest(unittest.TestCase):

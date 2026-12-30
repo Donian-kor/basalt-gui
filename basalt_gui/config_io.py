@@ -120,6 +120,91 @@ UNIVERSAL_RECOMMENDATIONS = {
 }
 
 
+# 엔진 기본값: 설정 파일에 키를 넣지 않았을 때 Basalt 엔진이 쓰는 값.
+# Basalt 0.12.0 docs/configuration/index.md의 기본값 표에서 가져왔다.
+# REMOVE_KEY는 "키를 지워 엔진이 직접 고르게 한다"는 뜻이다(auto·모델별 값·꺼짐).
+class _RemoveKey:
+    def __repr__(self) -> str:
+        return "REMOVE_KEY"
+
+
+REMOVE_KEY = _RemoveKey()
+
+ENGINE_DEFAULTS = {
+    # ---- 모델 (모델 파일 경로는 그대로 둔다) ----
+    ("models", 0, "adapter"): REMOVE_KEY,          # LoRA/제어 벡터 없음
+    ("models", 0, "gpu"): "0",
+    ("models", 0, "gpu-mode"): REMOVE_KEY,         # 카드 한 장이면 없음
+    ("models", 0, "gpu-share"): REMOVE_KEY,        # 모드별 자동
+    ("models", 0, "kv"): "fp16",                   # Qwen4·Flash-Next 계열 기본
+    ("models", 0, "max-context"): 8192,
+    ("models", 0, "max-running"): 1,
+    ("models", 0, "kv-pool"): REMOVE_KEY,          # 기본 켜짐(true)
+    ("models", 0, "kv-resident"): REMOVE_KEY,      # 기본 0(끔)
+    ("models", 0, "kv-disk"): REMOVE_KEY,          # 기본 꺼짐
+    ("models", 0, "drafter"): REMOVE_KEY,          # 모델·카드 수에 따라 엔진이 고름
+    ("models", 0, "spec"): REMOVE_KEY,             # 모델별 기본값
+    ("models", 0, "suffix-draft"): 3,
+    ("models", 0, "fit-max-tokens"): False,        # 기본 꺼짐
+    ("models", 0, "vision"): "off",
+    ("models", 0, "temperature"): REMOVE_KEY,      # 모델 파일의 sampling 기본값
+    ("models", 0, "top-p"): REMOVE_KEY,
+    ("models", 0, "top-k"): REMOVE_KEY,
+    ("models", 0, "min-p"): REMOVE_KEY,
+    ("models", 0, "presence-penalty"): REMOVE_KEY,
+    ("models", 0, "frequency-penalty"): REMOVE_KEY,
+    ("models", 0, "repetition-penalty"): REMOVE_KEY,
+    ("models", 0, "penalty-last-n"): REMOVE_KEY,
+    ("models", 0, "seed"): REMOVE_KEY,             # 요청마다 랜덤
+    ("models", 0, "reasoning-budget-tokens"): 0,
+    ("models", 0, "reasoning-effort"): REMOVE_KEY,  # 템플릿 기본
+    ("models", 0, "answer-room"): "auto",
+    ("models", 0, "thinking-max-codeblocks"): 0,
+    ("models", 0, "thinking-loop-tokens"): 256,
+    ("models", 0, "idle-unload"): 0,
+    ("models", 0, "idle-sleep"): 0,
+    ("models", 0, "media-cache"): False,
+    ("models", 0, "vision-cache-mib"): 1024,
+    ("models", 0, "grammar"): True,                # 기본 켜짐
+    ("models", 0, "terse"): False,
+    # ---- 엔진 ----
+    ("engine", "vram-reserve-mib"): REMOVE_KEY,    # 모델별 여유값을 엔진이 고름
+    ("engine", "ram-reserve-mib"): 2048,
+    ("engine", "resident-budget-gib"): REMOVE_KEY,  # auto
+    ("engine", "expert-cache"): REMOVE_KEY,        # auto
+    ("engine", "checkpoint-pool-mib"): 4096,
+    ("engine", "peer-reserve-mib"): REMOVE_KEY,    # 기본 600MiB
+    ("engine", "mmap-experts"): False,
+    ("engine", "expert-profile-save"): REMOVE_KEY,  # 기본 꺼짐
+    ("engine", "expert-profile-save-every"): 10,
+    ("engine", "prefill-cpu-share"): 0.6,
+    ("engine", "pool-workers"): REMOVE_KEY,        # 자동
+    ("engine", "pool-affinity"): "auto",
+    ("engine", "ple-io"): "direct",
+    ("engine", "stall-seconds"): 60,
+    ("engine", "conversation-idle-seconds"): 0,
+    ("engine", "conversation-cache-page-lock"): "on",
+    ("engine", "conversation-cache-park-mode"): "auto",
+    ("engine", "late-edit-checkpoint"): False,
+    ("engine", "no-prompt-split"): False,
+    ("engine", "draft-vocab"): REMOVE_KEY,         # 팩 기본값
+    # ---- 서버 ----
+    ("server", "host"): "127.0.0.1",
+    ("server", "port"): 8080,
+    ("server", "open"): False,
+    ("server", "log-colors"): "auto",
+    ("server", "web-host"): REMOVE_KEY,
+    ("server", "web-port"): REMOVE_KEY,            # 한 포트로 함께 제공
+    ("server", "listen-fd"): REMOVE_KEY,
+    ("server", "max-loaded-models"): 1,
+    ("server", "max-queue"): 0,
+    ("server", "queue-timeout"): 0.0,
+    ("server", "pool-spread"): False,
+    ("server", "health-loading"): REMOVE_KEY,      # 200
+    ("server", "totals-file"): REMOVE_KEY,         # <설정>.totals.json 자동
+}
+
+
 def _parse_gpu_query(text: str) -> tuple[str, int | None]:
     """nvidia-smi CSV 한 줄('이름, MiB')을 (이름, VRAM MiB)로 바꾼다."""
     for line in str(text or "").splitlines():
@@ -801,6 +886,41 @@ def has_path(cfg, path: tuple) -> bool:
         else:
             return False
     return True
+
+
+def pop_path(cfg: dict, path: tuple) -> bool:
+    """중첩 경로의 마지막 키를 지운다. 실제로 지웠으면 True(없으면 False)."""
+    cur = cfg
+    for p in path[:-1]:
+        if isinstance(cur, list):
+            try:
+                idx = int(p)
+            except (TypeError, ValueError):
+                return False
+            if idx < 0 or idx >= len(cur):
+                return False
+            cur = cur[idx]
+        elif isinstance(cur, dict):
+            if p not in cur:
+                return False
+            cur = cur[p]
+        else:
+            return False
+    last = path[-1]
+    if isinstance(cur, dict):
+        if last in cur:
+            del cur[last]
+            return True
+        return False
+    if isinstance(cur, list):
+        try:
+            idx = int(last)
+        except (TypeError, ValueError):
+            return False
+        if 0 <= idx < len(cur):
+            del cur[idx]
+            return True
+    return False
 
 
 def set_path(cfg: dict, path: tuple, value) -> None:
