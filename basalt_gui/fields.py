@@ -34,6 +34,8 @@ PEER_RESERVE_PATH = ("engine", "peer-reserve-mib")  # 0.9.0 신설: 숫자 또�
 SEED_PATH = ("models", 0, "seed")  # 비우면 요청 기본(랜덤): 뷰가 빈 값을 항목 삭제로 처리한다
 KV_DISK_PATH = ("models", 0, "kv-disk")  # 0.11.0 신설: 비우면 끔(항목 삭제)
 LISTEN_FD_PATH = ("server", "listen-fd")  # 0.11.0 신설(Linux 전용): 0이면 끔(항목 삭제)
+KV_RESIDENT_PATH = ("models", 0, "kv-resident")  # 0.12.0: 셀 수 또는 host/auto, 비우면 끔
+ADAPTER_PATH = ("models", 0, "adapter")  # 0.12.0 신설: 경로 또는 JSON 객체·목록, 비우면 끔
 
 
 FIELDS: list[Field] = [
@@ -77,17 +79,28 @@ FIELDS: list[Field] = [
           "on = 대화 길이에 따라 KV 풀을 늘렸다 줄입니다.\n"
           "full = 슬롯마다 컨텍스트 전체를 시작부터 확보합니다(시작이 무겁고 전문가 캐시가 줄 수 있습니다).\n"
           "숫자(300000)나 32k·1M 같은 토큰 수는 그만큼을 시작부터 확보합니다. 너무 크게 잡으면 시작이 거부될 수 있습니다.", None),
-    Field(("models", 0, "kv-resident"), "KV 상주 셀", "int",
+    Field(KV_RESIDENT_PATH, "KV 상주", "line",
           "KV 스트리밍: 각 QSA 레이어의 첫 N셀만 VRAM에 두고 나머지는 페이지 고정 RAM에서 읽습니다"
           "(최소 20480, 검증 창 10 이상이면 행당 2,056셀이 더 필요).\n"
-          "0(기본) = 전부 VRAM. KV 디스크(kv-disk)를 쓰려면 20480 이상으로 직접 지정해야 합니다.\n"
-          "Qwen3.8-Flash-Next·Qwen4-35B-A3B·Qwen3.8-27B 전용입니다(0.11.0의 kv-disk와 함께 쓰는 값).",
-          None, lo=0, hi=1048576, step=2048),
+          "0.12.0부터 host(Mistral 5 Nano·Muse Glimmer 1.5)와 auto(Muse Glimmer 1.5)도 쓸 수 있습니다.\n"
+          "host = 호스트 NUMA VMM에 KV를 두어 VRAM을 전문가 공간으로 비웁니다. auto = 들어가는 만큼 VRAM, 넘치면 host.\n"
+          "0 또는 빈 값(기본) = 전부 VRAM. KV 디스크(kv-disk)를 쓰려면 20480 이상 숫자로 직접 지정해야 합니다.\n"
+          "숫자 N은 Qwen3.8-Flash-Next·Qwen4-35B-A3B·Qwen3.8-27B 전용이고, Mistral 5 Nano는 host만, Muse Glimmer 1.5는 host/auto만 받습니다.",
+          None),
     Field(KV_DISK_PATH, "KV 디스크", "line",
-          "0.11.0 신설. 스트리밍 INT8 KV를 이 폴더의 파일에 저장해 페이지 고정 RAM을 아낍니다"
+          "0.11.0 신설. 스트리밍 KV를 이 폴더의 파일에 저장해 페이지 고정 RAM을 아낍니다"
           "(128K 컨텍스트에서 1.29GiB → 약 94MiB).\n"
-          "조건: kv=int8 + kv-resident를 20480 이상으로 직접 지정 + 대화 1개. 비우면 끔.\n"
-          "디스크에서 블록을 읽으므로 컨텍스트가 kv-resident 안에 다 들 때 손실이 가장 작습니다. Qwen4-35B-A3B 전용.", None),
+          "0.12.0부터 kv=int8(코드+스케일)과 kv=fp16(원본 FP16 블록)을 지원합니다.\n"
+          "조건: kv=int8 또는 fp16 + kv-resident를 20480 이상 숫자로 직접 지정 + 대화 1개. 비우면 끔.\n"
+          "디스크에서 블록을 읽으므로 컨텍스트가 kv-resident 안에 다 들 때 손실이 가장 작습니다. Qwen3.8-Flash-Next·Qwen4-35B-A3B 전용.", None),
+    Field(ADAPTER_PATH, "LoRA/제어 벡터", "line",
+          "0.12.0 신설. 기본 모델 옆에 붙이는 LoRA 어댑터 또는 제어 벡터입니다"
+          "(Qwen3.8-Flash-Next·Qwen4-35B-A3B·Muse Glimmer 1.5·Mistral 5 Nano·DeepSeek 4.1).\n"
+          "파일 경로 하나, 또는 JSON 객체·목록을 입력합니다. "
+          "예: antislop/adapter_model.safetensors  또는  {\"file\": \"vector.gguf\", \"mode\": \"project\", \"layers\": [12, 29], \"scale\": 0.8}\n"
+          "mode=add/project, decode-only=true(제어 벡터), layers=[첫, 끝], scale=강도(0 제외).\n"
+          "별도 모델 이름(base+adapter 항목)으로 쓰려면 설정 파일의 models에 직접 추가하세요(이 도구는 첫 항목만 편집).\n"
+          "어댑터 항목이 있는 설정에서는 요청마다 model 이름이 필수이고, 모르는 이름은 404입니다. 비우면 끔.", None),
     # ---- 모델: 예측·이미지 ----
     Field(("models", 0, "drafter"), "드래프터", "combo",
           "다음 토큰을 미리 예측하는 장치.\n"
@@ -111,7 +124,7 @@ FIELDS: list[Field] = [
           "값이 클수록 더 긴 반복 구절만 재사용하므로, 코드처럼 같은 구절이 자주 반복되는 작업에서 "
           "수락률과 디코드 속도가 올라갈 수 있습니다.\n"
           "인덱스가 호스트 RAM을 씁니다: 262,144토큰 슬롯당 약 64MiB.\n"
-          "Qwen4 계열·DeepSeek·Qwen3.8-27B 등 여러 모델에서 지원되며, GLM은 지원하지 않습니다.",
+          "Qwen4 계열·DeepSeek·Qwen3.8-27B 등 여러 모델에서 지원됩니다(0.12.0부터 Mistral 5 Nano·Muse Glimmer 1.5·GLM은 미지원).",
           3, lo=0, hi=32768),
     Field(("models", 0, "fit-max-tokens"), "생성분 맞춤", "check",
           "프롬프트+생성이 컨텍스트를 넘지 않도록 max_tokens를 맞춥니다.\n"
@@ -190,6 +203,10 @@ FIELDS: list[Field] = [
     Field(("models", 0, "grammar"), "문법 강제", "check",
           "도구 호출·JSON 형식을 엔진 안에서 스키마에 맞게 강제합니다.\n"
           "끄면 지원하지 않는 JSON 형식 요청은 400으로 거부됩니다.", False),
+    Field(("models", 0, "terse"), "terse 블록", "check",
+          "0.12.0 신설. 요청이 chat_template_kwargs.terse를 지정하지 않았을 때 "
+          "프롬프트에 Qwen Sharp terse 블록을 자동으로 덧붙입니다.\n"
+          "요청이 직접 terse 값을 주면 그쪽이 우선합니다. Qwen4 전용, 기본 꺼짐.", False),
     # ---- 엔진: 메모리 ----
     Field(("engine", "vram-reserve-mib"), "VRAM 예비", "int",
           "그래프·임시 버퍼·헤드용으로 메인 카드에 남겨둘 VRAM입니다.\n"
@@ -220,10 +237,16 @@ FIELDS: list[Field] = [
           "0.9.0부터: 각 peer 카드가 전문가·프롬프트 버퍼 뒤에 남겨 둘 VRAM입니다.\n"
           "숫자 하나면 모든 peer에 같은 값, '1024, 2048'처럼 쉼표로 쓰면 gpu 순서대로 카드별 값입니다.\n"
           "화면을 띄우는 카드를 peer로 쓸 때 더 크게 잡습니다. 비우면 기본값입니다.", None),
+    Field(("engine", "mmap-experts"), "전문가 mmap", "check",
+          "0.12.0부터 Mistral 5 Nano도 지원합니다(Qwen3.8-Flash-Next·Qwen4-35B-A3B 포함).\n"
+          "RAM 복사본 대신 파일 매핑으로 전문가를 읽습니다(Mistral 5 Nano는 VRAM 상주분은 고정하고 "
+          "카드 밖 전문가를 mmap으로 받침).\n"
+          "재시작 후 첫 라운드는 페이지를 불러오느라 느리므로 벤치마크에서 빼세요.", False),
     # ---- 엔진: 프로필 ----
     Field(PROFILE_PATH, "프로필 경로", "line",
           "학습된 전문가 배치(어떤 전문가를 VRAM에 올릴지)를 저장할 경로입니다.\n"
           "다음 시작 때 이 배치를 참고해 더 빨리 올릴 수 있습니다.\n"
+          "0.12.0부터 DeepSeek 4.1도 지원하며, DeepSeek에서는 명시적 expert-profile이 저장 파일보다 우선합니다.\n"
           "data/profiles 폴더의 .prof 파일 중에서 고릅니다. 폴더 밖 파일은 찾아보기로 고를 수 있습니다.", None),
     Field(("engine", "expert-profile-save-every"), "프로필(분)", "int",
           "0.9.0부터: 학습된 전문가 배치를 요청 사이에 이 간격(분)으로 저장합니다(공식 기본값 10분).\n"
@@ -236,8 +259,16 @@ FIELDS: list[Field] = [
     Field(("engine", "pool-workers"), "CPU 풀 워커", "int",
           "CPU에서 전문가를 계산할 워커 수입니다.\n"
           "너무 많으면 메모리 대역폭을 나눠 써서 오히려 느려질 수 있습니다.\n"
+          "0.12.0부터 엔진 자동값은 하이브리드 CPU에서 P-코어·E-코어, SMT CPU에서 물리 코어·논리 코어를 "
+          "첫 디코드 구간에서 비교해 더 빠른 수를 씁니다.\n"
           "엔진 자동값은 이 키를 설정 파일에 넣지 않을 때 쓰입니다.",
           4, lo=1, hi=16),
+    Field(("engine", "pool-affinity"), "풀 코어 선택", "combo",
+          "0.12.0부터 명시적으로 고를 수 있는 자동 풀 크기 기준입니다(기본 auto).\n"
+          "auto = P-코어와 E-코어 모두(고정 안 함), p-cores = 성능 코어만 사용하도록 제한, "
+          "all = 물리 코어 전체.\n"
+          "코어 수 계산에서 호스트용 1코어는 뺍니다. 비우면 auto입니다.",
+          "auto", ("auto", "p-cores", "all")),
     Field(("engine", "ple-io"), "n-gram 읽기", "combo",
           "n-gram 테이블 읽기 방식입니다.\n"
           "direct = SSD에서 직접 읽습니다(기본). ram = 시작 때 RAM에 올려 둡니다.\n"
@@ -262,6 +293,11 @@ FIELDS: list[Field] = [
           "auto(기본) = RAM 계층이 이미지를 못 담거나 받아들이지 못할 때 세션에서 바로 기록하고, 그 외엔 전체를 RAM에 올린 뒤 기록.\n"
           "stream = 가능한 곳마다 세션에서 스트리밍으로 기록. image = 기존 방식(항상 전체를 RAM에 먼저 올림).",
           None, ("auto", "stream", "image")),
+    Field(("engine", "late-edit-checkpoint"), "수정 체크포인트", "check",
+          "0.12.0 신설. 긴 글을 읽은 뒤 끝부분을 고칠 때를 위해 한 단계 이전 경계를 저장합니다.\n"
+          "조건: 슬롯 1개 + 여유 체크포인트 1개 + RAM/디스크 대화 계층 사용 안 함.\n"
+          "Mistral 5 Nano는 prompt-cache-root 1~256의 완료된 프롬프트 패스, "
+          "Muse Glimmer 1.5는 한 카드에서 kv-resident=host·prompt-cache-every 꺼짐일 때 마지막 완료 청크를 씁니다.", False),
     Field(("engine", "no-prompt-split"), "프롬프트 분할", "check",
           "0.9.0부터: peer(보조 카드) 모드에서 보조 카드가 프롬프트 레이어를 맡지 않게 합니다.\n"
           "긴 프롬프트를 메인 카드만 읽는 대신, 보조 카드는 전문가 행 계산은 계속합니다.\n"
@@ -277,6 +313,11 @@ FIELDS: list[Field] = [
     Field(("server", "port"), "포트", "int", "서버 포트. 8080이 기본.", 8080, lo=1, hi=65535),
     Field(("server", "open"), "브라우저 열기", "check",
           "서버 시작 시 상태 페이지를 엽니다.", True),
+    Field(("server", "log-colors"), "로그 색상", "combo",
+          "0.12.0 신설. 서버 콘솔 로그의 ANSI 색상입니다.\n"
+          "auto(기본) = 터미널이면 색을 쓰고 TERM=dumb이나 NO_COLOR가 있으면 끔, on = 항상 색, off = 끔.\n"
+          "환경 변수 BASALT_LOG_COLORS보다 이 값이 우선합니다.",
+          "auto", ("auto", "on", "off")),
     Field(("server", "web-host"), "웹 주소", "line",
           "0.8.0부터: 웹 포트를 분리했을 때 쓰는 페이지 전용 주소입니다.\n"
           "웹 포트를 넣지 않으면 이 값은 무시되며, 웹 포트만 넣으면 127.0.0.1로 듣습니다.", None),

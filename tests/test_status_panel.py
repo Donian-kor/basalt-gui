@@ -107,6 +107,32 @@ class Fields011Test(unittest.TestCase):
         self.assertGreaterEqual(f.hi, 32)
 
 
+class Fields012Test(unittest.TestCase):
+    def test_new_0_12_fields_exist(self):
+        paths = {f.path for f in fields.FIELDS}
+        for path in (("models", 0, "adapter"), ("models", 0, "terse"),
+                     ("engine", "mmap-experts"),
+                     ("engine", "pool-affinity"),
+                     ("engine", "late-edit-checkpoint"),
+                     ("server", "log-colors")):
+            self.assertIn(path, paths)
+
+    def test_kv_resident_accepts_text_values(self):
+        # 0.12.0: kv-resident는 숫자 외에 host/auto 문자열도 받는다.
+        f = next(f for f in fields.FIELDS if f.path == ("models", 0, "kv-resident"))
+        self.assertEqual(f.kind, "line")
+
+    def test_pool_affinity_options(self):
+        f = next(f for f in fields.FIELDS if f.path == ("engine", "pool-affinity"))
+        for opt in ("auto", "p-cores", "all"):
+            self.assertIn(opt, f.opts)
+
+    def test_log_colors_options(self):
+        f = next(f for f in fields.FIELDS if f.path == ("server", "log-colors"))
+        for opt in ("auto", "on", "off"):
+            self.assertIn(opt, f.opts)
+
+
 class SlotState09Test(unittest.TestCase):
     def test_preempted_is_translated(self):
         # 0.9.0 배치 스케줄러의 선점 상태가 영문 원문 대신 한글로 나와야 한다.

@@ -2,7 +2,7 @@
 
 Basalt LLM 엔진의 설정 파일(`basalt_config.json`)을 GUI로 편집하고,
 서버 시작/끄기, 상태·로그 확인, 사용량(가격/누계) 관리, 벤치마크 실행과 결과
-확인(이력 저장)을 한곳에서 하는 도구입니다. **Basalt 0.11.0** 기준으로 동작합니다.
+확인(이력 저장)을 한곳에서 하는 도구입니다. **Basalt 0.12.0** 기준으로 동작합니다.
 
 ## 실행 방법
 
@@ -23,6 +23,21 @@ PySide6가 필요합니다(`pip install -r requirements.txt`). Basalt 설치 폴
   최적값을, 다른 PC에서는 공식 기본값만 추천합니다. 컴퓨터마다 다른 항목은 버튼이 꺼집니다.
 - **로그**: 화면은 새 시작마다 깨끗하게, 파일(`%LOCALAPPDATA%\BasaltGui\basalt_gui.log`)은
   이어서 기록합니다.
+
+## Basalt 0.12.0 지원 항목
+
+- 0.12.0 서버와 호환 확인: 설정 파일 형식(version 2) 그대로. 제거된 `control-vector*`·`cvec-*`
+  플래그는 이 도구에서 원래 쓰지 않았습니다.
+- 새 설정 항목: `adapter`(LoRA·제어 벡터), `terse`(Qwen4 terse 블록), `log-colors`(서버 콘솔 색상),
+  `late-edit-checkpoint`(수정 체크포인트), `mmap-experts`(파일 매핑 전문가, Mistral 5 Nano 지원),
+  `pool-affinity`(자동 풀 코어 선택).
+- `kv-resident`에 숫자 셀 수 외에 `host`·`auto`를 입력할 수 있습니다(Mistral 5 Nano·Muse Glimmer 1.5).
+- `kv-disk`는 `kv=int8` 외에 `kv=fp16`도 지원합니다.
+- `adapter` 입력칸은 경로 문자열과 JSON 객체·목록을 모두 받습니다. 별도 모델 이름(`base`+`adapter`)으로
+  여러 항목을 쓰려면 설정 파일의 `models`에 직접 추가해야 합니다(이 도구는 첫 모델 항목만 편집).
+- 어댑터 항목이 있는 설정에서는 요청마다 `model` 이름이 필수입니다(없거나 모르면 404).
+- 0.12.0 동작 변경 메모: Hy4-flash 기본 `vram-reserve-mib` 1,536 → 512MiB, `suffix-draft`는
+  Mistral 5 Nano·Muse Glimmer 1.5에서 미지원, `expert-profile-save`는 DeepSeek 4.1도 지원합니다.
 
 ## Basalt 0.11.0 지원 항목
 

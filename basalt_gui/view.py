@@ -44,6 +44,7 @@ from .bench_panel import BenchPanelMixin
 from .log_panel import LogPanelMixin
 from .settings_form import (
     SettingsFormMixin,
+    _adapter_value,
     _expert_cache_value,
     _kv_pool_value,
     _optional_int_value,
@@ -55,7 +56,8 @@ from .window_state import (
     _save_table_widths, _save_window_geometry,
 )
 from .fields import (
-    EXPERT_CACHE_PATH, FIELDS, KV_DISK_PATH, KV_POOL_PATH, LISTEN_FD_PATH, MODEL_PATH,
+    ADAPTER_PATH, EXPERT_CACHE_PATH, FIELDS, KV_DISK_PATH, KV_POOL_PATH,
+    KV_RESIDENT_PATH, LISTEN_FD_PATH, MODEL_PATH,
     PEER_RESERVE_PATH, PROFILE_PATH, SEED_PATH, SECTIONS, Field,
     _field_tooltip,
 )
@@ -701,6 +703,10 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
                 return _peer_reserve_value(text)
             if path == SEED_PATH:
                 return _optional_int_value(text)
+            if path == KV_RESIDENT_PATH:
+                return _optional_int_value(text)
+            if path == ADAPTER_PATH:
+                return _adapter_value(text)
             return text
         if isinstance(w, QComboBox):
             return w.currentText()

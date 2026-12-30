@@ -325,6 +325,45 @@ class ValidateTest(TempDirCase):
         cfg["models"][0]["kv-resident"] = 20480
         self.assertFalse(any("kv-resident" in w for w in config_io.validate(cfg)))
 
+    def test_kv_resident_accepts_host_and_auto(self):
+        # 0.12.0: host/auto는 정상 값이라 최소 셀 수 경고를 내지 않고 로드도 막지 않는다.
+        for value in ("host", "auto"):
+            cfg = _healthy_cfg()
+            cfg["models"][0]["kv-resident"] = value
+            cfg["models"][0]["kv"] = "int8"
+            warnings = config_io.validate(cfg)
+            self.assertFalse(any("kv-resident" in w for w in warnings), warnings)
+            loaded, _had_bom = config_io.load(self.write_json(f"kv-{value}.json", cfg))
+            self.assertEqual(loaded["models"][0]["kv-resident"], value)
+        cfg = _healthy_cfg()
+        cfg["models"][0]["kv-resident"] = "아무거나"
+        self.assertTrue(any("kv-resident 값이 잘못" in w
+                            for w in config_io.validate(cfg)))
+
+    def test_kv_disk_accepts_fp16(self):
+        # 0.12.0: kv-disk는 int8과 fp16을 모두 지원한다.
+        cfg = _healthy_cfg()
+        cfg["models"][0].update({"kv": "fp16", "kv-disk": "data/kv", "kv-resident": 20480})
+        self.assertFalse(any("kv-disk" in w for w in config_io.validate(cfg)))
+        cfg["models"][0]["kv"] = "nvfp4"
+        self.assertTrue(any("kv=int8 또는 fp16" in w
+                            for w in config_io.validate(cfg)))
+
+    def test_adapter_value_validation(self):
+        # 0.12.0: adapter는 경로·객체·목록을 받고 잘못된 형식을 안내한다.
+        cfg = _healthy_cfg()
+        for good in ("adapters/lora.safetensors",
+                     {"file": "v.gguf", "scale": 0.8, "layers": [12, 29],
+                      "mode": "project", "decode-only": True},
+                     ["a.gguf", {"file": "b.gguf"}]):
+            cfg["models"][0]["adapter"] = good
+            self.assertFalse(any("adapter" in w for w in config_io.validate(cfg)), good)
+        for bad in ("", {"scale": 1}, {"file": "a", "scale": 0},
+                    {"file": "a", "mode": "other"}, {"file": "a", "layers": [1]},
+                    [], 5):
+            cfg["models"][0]["adapter"] = bad
+            self.assertTrue(any("adapter" in w for w in config_io.validate(cfg)), bad)
+
     def test_tensor_mode_needs_two_cards_and_supported_models(self):
         # 0.11.0: tensor는 두 카드 + Qwen4-35B-A3B·Mistral 5 Nano 한정이다.
         cfg = _healthy_cfg()

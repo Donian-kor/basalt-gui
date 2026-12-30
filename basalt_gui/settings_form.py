@@ -10,6 +10,7 @@ MainWindow가 담당하고, 이 믹스는 MainWindow의 속성(self.inputs, self
 from __future__ import annotations
 
 import copy
+import json
 from functools import partial
 from pathlib import Path
 
@@ -36,7 +37,8 @@ from PySide6.QtWidgets import (
 
 from . import config_io
 from .fields import (
-    EXPERT_CACHE_PATH, FIELDS, KV_DISK_PATH, KV_POOL_PATH, LISTEN_FD_PATH, MODEL_PATH,
+    ADAPTER_PATH, EXPERT_CACHE_PATH, FIELDS, KV_DISK_PATH, KV_POOL_PATH,
+    KV_RESIDENT_PATH, LISTEN_FD_PATH, MODEL_PATH,
     PEER_RESERVE_PATH, PROFILE_PATH, SEED_PATH, SECTIONS, Field,
     _field_tooltip,
 )
@@ -84,6 +86,31 @@ def _optional_int_value(text):
 def _expert_cache_value(text):
     """전문가 VRAM 캐시 입력칸 글자를 설정값(int 또는 'auto' 문자열)으로 바꾼다(0.8.0 신설 항목)."""
     return _optional_int_value(text)  # 'auto' 등은 그대로 보낸다(엔진이 N|auto를 받는다)
+
+
+def _adapter_value(text):
+    """LoRA/제어 벡터 입력칸 글자를 경로 문자열 또는 JSON 객체·목록으로 바꾼다(0.12.0).
+
+    '{'나 '['로 시작하면 JSON으로 읽고, 해석에 실패하면 글자를 그대로 보낸다(저장 전 validate가 안내).
+    """
+    t = str(text or "").strip()
+    if not t:
+        return ""
+    if t[:1] in ("{", "["):
+        try:
+            return json.loads(t)
+        except ValueError:
+            return t
+    return t
+
+
+def _adapter_text(value) -> str:
+    """설정의 adapter 값(경로·객체·목록)을 입력칸에 보여줄 글자로 바꾼다."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
 
 
 def _peer_reserve_value(text):
@@ -205,7 +232,8 @@ class SettingsFormMixin:
             ("server", "max-loaded-models"): (1, 0), ("server", "max-queue"): (1, 1),
             ("server", "queue-timeout"): (1, 2), ("server", "health-loading"): (1, 3),
             ("server", "totals-file"): (2, 0), ("server", "open"): (2, 1),
-            ("server", "pool-spread"): (2, 2),
+            ("server", "pool-spread"): (2, 2), ("server", "listen-fd"): (2, 3),
+            ("server", "log-colors"): (3, 0),
         }
         _server_widths = {
             ("server", "host"): 110, ("server", "port"): 70,
@@ -713,6 +741,8 @@ class SettingsFormMixin:
             elif f.path == PEER_RESERVE_PATH and isinstance(v, (list, tuple)):
                 # 카드별 목록은 '1024, 2048'처럼 보여준다.
                 w.setText(", ".join(str(x) for x in v))
+            elif f.path == ADAPTER_PATH:
+                w.setText(_adapter_text(v))
             else:
                 w.setText("" if v is None else str(v))
         elif isinstance(w, QComboBox):
@@ -858,6 +888,22 @@ class SettingsFormMixin:
                 if isinstance(first, dict):
                     first.pop("kv-disk", None)
                 continue
+            if f.path == KV_RESIDENT_PATH:
+                # 0.12.0: 숫자 셀 수는 int로, host/auto는 문자열로. 빈 값은 항목 삭제(끔).
+                val = _optional_int_value(val)
+                if val == "":
+                    first = cfg.get("models", [{}])[0] if isinstance(cfg.get("models"), list) else {}
+                    if isinstance(first, dict):
+                        first.pop("kv-resident", None)
+                    continue
+            if f.path == ADAPTER_PATH:
+                # 0.12.0: 경로 문자열 또는 JSON 객체·목록. 빈 값은 항목 삭제(끔).
+                val = _adapter_value(val)
+                if val == "":
+                    first = cfg.get("models", [{}])[0] if isinstance(cfg.get("models"), list) else {}
+                    if isinstance(first, dict):
+                        first.pop("adapter", None)
+                    continue
             if f.path == LISTEN_FD_PATH and val == 0:
                 # 0은 항목 삭제로 처리한다(0.11.0 listen-fd: 끔). 0이 그대로 저장되면 시작이 거부된다.
                 srv = cfg.get("server")

@@ -132,6 +132,36 @@ class MissingFieldStateTest(unittest.TestCase):
         self.assertEqual(form._check_dirty(), [])
         self.assertIs(form._gather()["models"][0]["kv-pool"], False)
 
+    def test_adapter_roundtrips_path_and_json(self):
+        # 0.12.0: adapter 경로와 JSON 객체/목록이 손실 없이 오가야 한다.
+        cfg = self._min_cfg()
+        cfg["models"][0]["adapter"] = {"file": "v.gguf", "scale": 0.8}
+        form = _Form(cfg)
+        self.assertEqual(form._check_dirty(), [])
+        self.assertEqual(form._gather()["models"][0]["adapter"],
+                         {"file": "v.gguf", "scale": 0.8})
+        w = form.inputs[("models", 0, "adapter")]
+        w.setText('["a.gguf", {"file": "b.gguf", "mode": "add"}]')
+        self.assertEqual(form._gather()["models"][0]["adapter"],
+                         ["a.gguf", {"file": "b.gguf", "mode": "add"}])
+        w.setText("adapters/lora.safetensors")
+        self.assertEqual(form._gather()["models"][0]["adapter"],
+                         "adapters/lora.safetensors")
+        w.setText("")
+        self.assertNotIn("adapter", form._gather()["models"][0])
+
+    def test_kv_resident_roundtrips_host_auto_and_clears(self):
+        # 0.12.0: host/auto 문자열과 숫자 셀 수를 모두 저장하고, 비우면 항목을 지운다.
+        cfg = self._min_cfg()
+        form = _Form(cfg)
+        w = form.inputs[("models", 0, "kv-resident")]
+        w.setText("host")
+        self.assertEqual(form._gather()["models"][0]["kv-resident"], "host")
+        w.setText("20480")
+        self.assertEqual(form._gather()["models"][0]["kv-resident"], 20480)
+        w.setText("")
+        self.assertNotIn("kv-resident", form._gather()["models"][0])
+
     def test_recommend_button_change_is_saved(self):
         # 추천/프리셋 버튼으로 넣은 값은 위젯 신호가 없어도 사용자 변경으로 본다.
         form = _Form(self._min_cfg())

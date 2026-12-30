@@ -254,7 +254,7 @@ _NUMERIC_FIELDS = {
     ("models", 0, "thinking-loop-tokens"): "int",
     ("models", 0, "idle-unload"): "int",
     ("models", 0, "idle-sleep"): "int",
-    ("models", 0, "kv-resident"): "int",       # 0.11.0 kv-disk의 조건 값(최소 20480)
+    # kv-resident는 0.12.0부터 host/auto 문자열도 허용하므로 숫자 강제 목록에서 뺀다.
     ("models", 0, "vision-cache-mib"): "int",  # 0.11.0 신설: 미디어 임베딩 캐시 MiB
     ("engine", "vram-reserve-mib"): "int",
     ("engine", "ram-reserve-mib"): "int",
@@ -507,6 +507,61 @@ def _safe_int(v, default: int = 0) -> int:
         return default
 
 
+_ADAPTER_KEYS = {"file", "scale", "layers", "mode", "decode-only"}
+
+
+def _validate_adapter_item(item: dict, name: str) -> list[str]:
+    """0.12.0 adapter 객체 하나의 형식을 검사한다."""
+    out: list[str] = []
+    file = item.get("file")
+    if not isinstance(file, str) or not file.strip():
+        out.append(f"{name}.file은 어댑터 파일 경로여야 합니다.")
+    unknown = sorted(set(item) - _ADAPTER_KEYS)
+    if unknown:
+        out.append(f"{name}에 모르는 항목이 있습니다: {', '.join(unknown)}")
+    if "scale" in item:
+        scale = item.get("scale")
+        if (isinstance(scale, bool) or not isinstance(scale, (int, float))
+                or scale == 0):
+            out.append(f"{name}.scale은 0이 아닌 숫자여야 합니다.")
+    if "layers" in item:
+        layers = item.get("layers")
+        if (not isinstance(layers, (list, tuple)) or len(layers) != 2
+                or any(isinstance(x, bool) or not isinstance(x, int) or x < 0
+                       for x in layers)):
+            out.append(f"{name}.layers는 [첫 레이어, 마지막 레이어] 정수 2개여야 합니다.")
+    if "mode" in item and item.get("mode") not in ("add", "project"):
+        out.append(f"{name}.mode는 add 또는 project여야 합니다.")
+    if "decode-only" in item and not isinstance(item.get("decode-only"), bool):
+        out.append(f"{name}.decode-only는 true 또는 false여야 합니다.")
+    return out
+
+
+def _validate_adapter(value, prefix: str = "adapter") -> list[str]:
+    """0.12.0 adapter 값(경로·객체·목록)의 형식을 검사한다."""
+    if isinstance(value, str):
+        if not value.strip():
+            return [f"{prefix}가 빈 문자열입니다. 비우려면 항목을 지우세요."]
+        return []
+    if isinstance(value, dict):
+        return _validate_adapter_item(value, prefix)
+    if isinstance(value, list):
+        if not value:
+            return [f"{prefix} 목록이 비어 있습니다. 비우려면 항목을 지우세요."]
+        out: list[str] = []
+        for i, item in enumerate(value):
+            name = f"{prefix}[{i}]"
+            if isinstance(item, str):
+                if not item.strip():
+                    out.append(f"{name}이 빈 문자열입니다.")
+            elif isinstance(item, dict):
+                out.extend(_validate_adapter_item(item, name))
+            else:
+                out.append(f"{name}은 파일 경로 또는 객체여야 합니다.")
+        return out
+    return [f"{prefix}는 파일 경로·객체·목록 중 하나여야 합니다."]
+
+
 def validate(cfg: dict) -> list[str]:
     """저장 전 확인할 경고 문장들(한국어). 치명적 오류가 아니면 저장은 허용.
 
@@ -556,16 +611,48 @@ def validate(cfg: dict) -> list[str]:
         else:
             out.append(f"kv-pool 값이 잘못됐습니다: {kv_pool!r} "
                        "(true, \"full\" 또는 토큰 수여야 합니다).")
-    # 0.11.0: KV 디스크(kv-disk)와 그 조건 값 kv-resident를 미리 검사한다.
-    kvr = _safe_int(m.get("kv-resident", 0) or 0)
+    # 0.12.0: kv-resident는 셀 수(int/숫자 문자열) 또는 host/auto를 받는다.
+    kvr_raw = m.get("kv-resident")
+    kvr = 0
+    kvr_mode = ""
+    if kvr_raw is not None and kvr_raw != "":
+        if isinstance(kvr_raw, bool):
+            out.append(f"kv-resident 값이 잘못됐습니다: {kvr_raw!r} "
+                       "(셀 수, host, auto, 0 중 하나여야 합니다).")
+        elif isinstance(kvr_raw, (int, float)):
+            if isinstance(kvr_raw, float) and not kvr_raw.is_integer():
+                out.append(f"kv-resident 값이 잘못됐습니다: {kvr_raw!r} "
+                           "(셀 수는 정수여야 합니다).")
+            else:
+                kvr = int(kvr_raw)
+        elif isinstance(kvr_raw, str):
+            text = kvr_raw.strip().lower()
+            if text in ("host", "auto"):
+                kvr_mode = text
+            elif text in ("", "0"):
+                kvr = 0
+            elif re.fullmatch(r"[+-]?\d+", text):
+                kvr = int(text)
+            else:
+                out.append(f"kv-resident 값이 잘못됐습니다: {kvr_raw!r} "
+                           "(셀 수, host, auto, 0 중 하나여야 합니다).")
+        else:
+            out.append(f"kv-resident 값이 잘못됐습니다: {kvr_raw!r} "
+                       "(셀 수, host, auto, 0 중 하나여야 합니다).")
     if kvr and kvr < 20480:
         out.append(f"kv-resident는 최소 20480입니다(현재 {kvr}). 0(또는 항목 없음)은 스트리밍을 쓰지 않습니다.")
     kv_disk = str(m.get("kv-disk") or "").strip()
     if kv_disk:
-        if kv != "int8":
-            out.append("kv-disk는 kv=int8일 때만 동작합니다. kv를 int8로 바꾸세요.")
+        if kv not in ("int8", "fp16"):
+            out.append("kv-disk는 kv=int8 또는 fp16일 때만 동작합니다. kv를 int8(또는 fp16)로 바꾸세요.")
         if kvr < 20480:
-            out.append("kv-disk는 kv-resident를 20480 이상으로 직접 지정해야 합니다.")
+            out.append("kv-disk는 kv-resident를 20480 이상 숫자로 직접 지정해야 합니다(host/auto는 안 됩니다).")
+    # 0.12.0: 어댑터 설정(경로·객체·목록)의 형식을 검사한다.
+    if isinstance(models, list):
+        for idx, entry in enumerate(models):
+            if isinstance(entry, dict) and "adapter" in entry:
+                prefix = "adapter" if idx == 0 else f"models[{idx}].adapter"
+                out.extend(_validate_adapter(entry.get("adapter"), prefix))
     vcm = m.get("vision-cache-mib")
     if vcm is not None and _safe_int(vcm) < 0:
         out.append("vision-cache-mib는 0 이상이어야 합니다(0 = 사용 후 폐기).")
