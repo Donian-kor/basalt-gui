@@ -110,8 +110,19 @@ QGroupBox::title {{
     color: #334155;
     background-color: #F8FAFC;
 }}
-/* 설정 폼 카드: 제목 여백을 줄여 세로 공간을 아낀다. */
-QGroupBox[compactForm="true"] {{ margin-top: 8px; padding-top: 2px; }}
+/* 설정 카드: 제목이 아래 설명·항목과 겹치지 않게 제목 전용 여백을 확보한다. */
+QGroupBox[settingsCard="true"] {{
+    margin-top: 22px;
+    padding-top: 8px;
+}}
+QGroupBox[settingsCard="true"]::title {{
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 10px;
+    padding: 0 4px;
+    color: #334155;
+    font-weight: 700;
+}}
 QLabel[metricValue="true"] {{
     color: {C_TEXT};
     font-size: 14pt;

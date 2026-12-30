@@ -172,6 +172,7 @@ class SettingsFormMixin:
         outer.addWidget(self.bom_label)
 
         file_box = QGroupBox("설정 파일 · 프리셋")
+        file_box.setProperty("settingsCard", "true")
         file_col = QVBoxLayout(file_box)
         file_col.setContentsMargins(10, 2, 10, 6)
         file_col.setSpacing(4)
@@ -366,9 +367,9 @@ class SettingsFormMixin:
     def _make_settings_group(self, title: str, hint: str, paths) -> QGroupBox:
         """목적별 설정 카드 하나를 만든다(제목 + 한 줄 설명 + 2열 입력 그리드)."""
         box = QGroupBox(title)
-        box.setProperty("compactForm", "true")
+        box.setProperty("settingsCard", "true")
         col = QVBoxLayout(box)
-        col.setContentsMargins(10, 2, 10, 6)
+        col.setContentsMargins(10, 0, 10, 6)
         col.setSpacing(2)
         if hint:
             hint_label = QLabel(hint)
