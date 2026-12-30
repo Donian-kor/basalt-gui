@@ -216,7 +216,7 @@ QFrame[dashCard="true"] {{
     border: 1px solid #E8EEF5;
     border-radius: 12px;
 }}
-QLabel[cardTitle="true"] {{ color: #0F172A; font-size: 11pt; font-weight: 700; }}
+QLabel[cardTitle="true"] {{ color: #0F172A; font-size: 9pt; font-weight: 700; }}
 QLabel[cardHint="true"] {{ color: #64748B; font-size: 9pt; }}
 /* 슬롯 타일: 표를 읽지 않아도 상태·컨텍스트가 한눈에 보임 */
 QFrame[slotTile="true"] {{
@@ -225,11 +225,11 @@ QFrame[slotTile="true"] {{
     border-radius: 9px;
 }}
 QLabel[slotName="true"] {{ color: #334155; font-size: 9pt; font-weight: 700; }}
-QLabel[slotSpeed="true"] {{ color: #0F172A; font-size: 14pt; font-weight: 700; }}
+QLabel[slotSpeed="true"] {{ color: #0F172A; font-size: 11pt; font-weight: 700; }}
 QLabel[slotMeta="true"] {{ color: #64748B; font-size: 9pt; }}
 QLabel[slotValue="true"] {{ color: #0F172A; font-size: 12pt; font-weight: 700; }}
 QLabel[slotState="true"] {{
-    border-radius: 8px; padding: 2px 8px; font-size: 8pt; font-weight: 700;
+    border-radius: 7px; padding: 1px 7px; font-size: 8pt; font-weight: 700;
 }}
 QLabel[slotState="true"][tone="green"] {{ color: #166534; background-color: #DCFCE7; }}
 QLabel[slotState="true"][tone="amber"] {{ color: #92400E; background-color: #FEF3C7; }}
@@ -246,26 +246,26 @@ QFrame[hwTile="true"] {{
     border: 1px solid #E2E8F0;
     border-radius: 9px;
 }}
-QLabel[hwTitle="true"] {{ color: #334155; font-size: 10pt; font-weight: 700; }}
-QLabel[hwBig="true"] {{ color: #0F172A; font-size: 22pt; font-weight: 700; }}
-QLabel[hwUnit="true"] {{ color: #64748B; font-size: 10pt; font-weight: 600; }}
+QLabel[hwTitle="true"] {{ color: #334155; font-size: 9pt; font-weight: 700; }}
+QLabel[hwBig="true"] {{ color: #0F172A; font-size: 17pt; font-weight: 700; }}
+QLabel[hwUnit="true"] {{ color: #64748B; font-size: 9pt; font-weight: 600; }}
 QLabel[hwMeta="true"] {{ color: #64748B; font-size: 9pt; }}
 QLabel[hwMetaStrong="true"] {{ color: #0F172A; font-size: 9pt; font-weight: 700; }}
 QLabel[hwBadge="true"] {{
-    border-radius: 8px; padding: 2px 8px; font-size: 8pt; font-weight: 700;
+    border-radius: 7px; padding: 1px 7px; font-size: 8pt; font-weight: 700;
 }}
 QLabel[hwBadge="true"][tone="slate"] {{ color: #475569; background-color: #F1F5F9; }}
 QLabel[hwBadge="true"][tone="amber"] {{ color: #92400E; background-color: #FEF3C7; }}
 QLabel[hwBadge="true"][tone="red"] {{ color: #B91C1C; background-color: #FEE2E2; }}
-QLabel[hwStatKey="true"] {{ color: #64748B; font-size: 9pt; }}
-QLabel[hwStatValue="true"] {{ color: #334155; font-size: 9pt; font-weight: 600; }}
+QLabel[hwStatKey="true"] {{ color: #64748B; font-size: 8pt; }}
+QLabel[hwStatValue="true"] {{ color: #334155; font-size: 8pt; font-weight: 600; }}
 QFrame[statTile="true"] {{
     background-color: #F8FAFC;
     border: 1px solid #E2E8F0;
     border-radius: 9px;
 }}
-QLabel[statTitle="true"] {{ color: #64748B; font-size: 9pt; font-weight: 700; }}
-QLabel[statValue="true"] {{ color: #0F172A; font-size: 12pt; font-weight: 700; }}
+QLabel[statTitle="true"] {{ color: #64748B; font-size: 8pt; font-weight: 700; }}
+QLabel[statValue="true"] {{ color: #0F172A; font-size: 10pt; font-weight: 700; }}
 /* 최근 요청 요약 행: 표 대신 한 줄짜리 카드로 최신 요청을 읽는다 */
 QFrame[reqRow="true"] {{
     background-color: #F8FAFC;

@@ -88,8 +88,9 @@ class SlotTilesTest(unittest.TestCase):
         texts = [label.text() for label in labels]
         self.assertIn("슬롯 0", texts)
         self.assertIn("생성 중", texts)
-        self.assertIn("컨텍스트 25% · 2.0k / 8.2k", texts)
+        self.assertIn("컨텍스트 25%", texts)
         self.assertIn("42.5 tok/s", texts)
+        self.assertIn("2,048 / 8,192 토큰", first.toolTip())
         badge = next(label for label in labels if label.text() == "생성 중")
         self.assertEqual(badge.property("tone"), "green")
         # 단일 GPU 환경에서 의미없던 진행바는 슬롯 타일에서 뺀다.

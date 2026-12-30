@@ -9,7 +9,6 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QProgressBar,
@@ -18,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .formatters import _big, _fmt_gib, _fmt_int, _fmt_num, _fmt_pct
+from .formatters import _fmt_gib, _fmt_int, _fmt_num, _fmt_pct
 
 
 def repolish(widget: QWidget, prop: str, value) -> None:
@@ -82,9 +81,11 @@ def make_section_card(title: str, hint: str = "") -> tuple[QFrame, QVBoxLayout, 
     card = QFrame()
     card.setProperty("dashCard", "true")
     card.setAccessibleName(title)
+    # 높이가 낮은 창에서 카드가 찌그러지지 않고 필요하면 스크롤되게 고정한다.
+    card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
     col = QVBoxLayout(card)
-    col.setContentsMargins(16, 12, 16, 14)
-    col.setSpacing(10)
+    col.setContentsMargins(14, 6, 14, 7)
+    col.setSpacing(5)
     head = QHBoxLayout()
     head.setSpacing(8)
     title_label = QLabel(title)
@@ -166,7 +167,7 @@ class SlotTiles(QWidget):
         super().__init__(parent)
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
-        self._layout.setSpacing(10)
+        self._layout.setSpacing(8)
         self.setSizePolicy(QSizePolicy.Policy.Expanding,
                            QSizePolicy.Policy.Fixed)
         self.setVisible(False)
@@ -200,8 +201,8 @@ class SlotTiles(QWidget):
         tile.setProperty("slotTile", "true")
         tile.setAccessibleName(f"슬롯 {_fmt_int(slot.get('id'))} {state_ko}")
         col = QVBoxLayout(tile)
-        col.setContentsMargins(14, 10, 14, 12)
-        col.setSpacing(4)
+        col.setContentsMargins(12, 6, 12, 7)
+        col.setSpacing(2)
 
         head = QHBoxLayout()
         head.setSpacing(6)
@@ -215,31 +216,27 @@ class SlotTiles(QWidget):
         head.addWidget(badge)
         col.addLayout(head)
 
+        # 컴팩트 2줄: 아래 줄에 속도와 컨텍스트 비율만 두고 세부 수치는 툴팁으로 보낸다.
+        body = QHBoxLayout()
+        body.setSpacing(6)
         speed = slot.get("tok_s")
         speed_label = QLabel(
             f"{_fmt_num(speed)} tok/s" if speed is not None else "-")
         speed_label.setProperty("slotSpeed", "true")
-        col.addWidget(speed_label)
-
+        body.addWidget(speed_label)
+        body.addStretch(1)
         used, n_ctx = slot.get("ctx_used"), slot.get("n_ctx")
         pct = _context_pct(slot)
         if pct is None:
             ctx_text = "컨텍스트 -"
         else:
-            ctx_text = (f"컨텍스트 {pct:.0f}% · "
-                        f"{_big(used)} / {_big(n_ctx)}")
+            ctx_text = f"컨텍스트 {pct:.0f}%"
         ctx_label = QLabel(ctx_text)
         ctx_label.setProperty("slotMeta", "true")
-        col.addWidget(ctx_label)
+        body.addWidget(ctx_label)
+        col.addLayout(body)
 
-        meta_parts = [f"출력 {_fmt_int(slot.get('generated'))} 토큰"]
         hit = _fmt_pct((slot.get("hit") or {}).get("vram"))
-        if hit != "-":
-            meta_parts.append(f"VRAM 적중 {hit}")
-        meta = QLabel(" · ".join(meta_parts))
-        meta.setProperty("slotMeta", "true")
-        col.addWidget(meta)
-
         accepted, offered = slot.get("drafts_accepted"), slot.get("drafts_offered")
         draft_pct = ""
         try:
@@ -267,7 +264,7 @@ class HardwareBoard(QWidget):
         super().__init__(parent)
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
-        self._layout.setSpacing(12)
+        self._layout.setSpacing(8)
         self.setSizePolicy(QSizePolicy.Policy.Expanding,
                            QSizePolicy.Policy.Fixed)
         self.setVisible(False)
@@ -300,7 +297,7 @@ class HardwareBoard(QWidget):
         side = QWidget()
         side_col = QVBoxLayout(side)
         side_col.setContentsMargins(0, 0, 0, 0)
-        side_col.setSpacing(10)
+        side_col.setSpacing(6)
         side_col.addWidget(self._make_cpu_card(hw, hw_static))
         side_col.addWidget(self._make_ram_card(hw))
         side_col.addWidget(self._make_disk_card(hw))
@@ -311,8 +308,8 @@ class HardwareBoard(QWidget):
         card = QFrame()
         card.setProperty("hwTile", "true")
         col = QVBoxLayout(card)
-        col.setContentsMargins(16, 12, 16, 14)
-        col.setSpacing(6)
+        col.setContentsMargins(12, 7, 12, 8)
+        col.setSpacing(3)
         title = QLabel("GPU")
         title.setProperty("hwTitle", "true")
         col.addWidget(title)
@@ -329,8 +326,8 @@ class HardwareBoard(QWidget):
         card = QFrame()
         card.setProperty("hwTile", "true")
         col = QVBoxLayout(card)
-        col.setContentsMargins(16, 12, 16, 14)
-        col.setSpacing(8)
+        col.setContentsMargins(12, 7, 12, 8)
+        col.setSpacing(4)
 
         head = QHBoxLayout()
         head.setSpacing(8)
@@ -346,7 +343,11 @@ class HardwareBoard(QWidget):
             head.addWidget(badge)
         col.addLayout(head)
 
-        # 사용률: 큰 숫자 하나가 이 카드의 주인공이다.
+        # 사용률과 VRAM을 한 줄에 둔다(큰 숫자 하나 + 오른쪽 VRAM 비율).
+        used, total = gpu.get("mem_used"), gpu.get("mem_total")
+        pct = None
+        if _num(used) is not None and _num(total):
+            pct = max(0.0, min(100.0, float(used) / float(total) * 100.0))
         util_row = QHBoxLayout()
         util_row.setSpacing(6)
         util_value = QLabel(f"{util:.0f}%" if util is not None else "-")
@@ -357,32 +358,21 @@ class HardwareBoard(QWidget):
         util_cap.setAlignment(Qt.AlignmentFlag.AlignBottom)
         util_row.addWidget(util_cap)
         util_row.addStretch(1)
-        col.addLayout(util_row)
-
-        # VRAM: 사용량/전체와 비율 바.
-        used, total = gpu.get("mem_used"), gpu.get("mem_total")
-        pct = None
-        if _num(used) is not None and _num(total):
-            pct = max(0.0, min(100.0, float(used) / float(total) * 100.0))
-        vram_row = QHBoxLayout()
-        vram_row.setSpacing(8)
         vram_label = QLabel(f"VRAM {_fmt_gib(used)} / {_fmt_gib(total)} GiB")
         vram_label.setProperty("hwMeta", "true")
-        vram_row.addWidget(vram_label)
-        vram_row.addStretch(1)
+        util_row.addWidget(vram_label)
         if pct is not None:
             vram_pct = QLabel(f"{pct:.0f}%")
             vram_pct.setProperty("hwMetaStrong", "true")
-            vram_row.addWidget(vram_pct)
-        col.addLayout(vram_row)
-        bar = make_meter("primary", 7)
+            util_row.addWidget(vram_pct)
+        col.addLayout(util_row)
+        bar = make_meter("primary", 6)
         set_meter(bar, pct)
         col.addWidget(bar)
 
-        # 온도·전력·SM 클럭·PCIe는 2x2 작은 통계로 정렬한다.
-        stats = QGridLayout()
-        stats.setHorizontalSpacing(16)
-        stats.setVerticalSpacing(4)
+        # 온도·전력·SM 클럭·PCIe를 한 줄에 나란히 둔다.
+        stats = QHBoxLayout()
+        stats.setSpacing(14)
         power = _num(gpu.get("power"))
         limit = _num(gpu.get("power_limit"))
         if power is not None:
@@ -398,10 +388,9 @@ class HardwareBoard(QWidget):
                      f"↑{_fmt_num(gpu.get('pcie_tx_mb'))} MB/s"),
         ]
         throttle = gpu.get("throttle")
-        for i, (key, value) in enumerate(pairs):
-            r, c = divmod(i, 2)
+        for key, value in pairs:
             cell = QHBoxLayout()
-            cell.setSpacing(6)
+            cell.setSpacing(4)
             key_label = QLabel(key)
             key_label.setProperty("hwStatKey", "true")
             cell.addWidget(key_label)
@@ -411,18 +400,18 @@ class HardwareBoard(QWidget):
             value_label = QLabel(value_text)
             value_label.setProperty("hwStatValue", "true")
             cell.addWidget(value_label)
-            cell.addStretch(1)
-            stats.addLayout(cell, r, c)
+            stats.addLayout(cell)
+        stats.addStretch(1)
         col.addLayout(stats)
 
+        # VRAM 구성은 화면을 줄이기 위해 툴팁으로만 보여 준다.
         parts = gpu.get("vram_parts") or {}
+        breakdown_text = ""
         if parts:
-            breakdown = QLabel(
-                f"VRAM 구성 · 전문가 {_fmt_gib(parts.get('experts'))}"
+            breakdown_text = (
+                f"\nVRAM 구성: 전문가 {_fmt_gib(parts.get('experts'))}"
                 f" / KV {_fmt_gib(parts.get('kv'))}"
                 f" / 기타 {_fmt_gib(parts.get('other'))} GiB")
-            breakdown.setProperty("hwMeta", "true")
-            col.addWidget(breakdown)
 
         card.setToolTip(
             f"GPU {_fmt_int(idx)} · {name or '-'}\n"
@@ -430,7 +419,7 @@ class HardwareBoard(QWidget):
             f"VRAM: {_fmt_gib(used)} / {_fmt_gib(total)} GiB\n"
             f"온도: {_fmt_num(temp)}°C · 전력: {power_text}\n"
             f"대역폭: ↓{_fmt_num(gpu.get('pcie_rx_mb'))} "
-            f"↑{_fmt_num(gpu.get('pcie_tx_mb'))} MB/s")
+            f"↑{_fmt_num(gpu.get('pcie_tx_mb'))} MB/s{breakdown_text}")
         return card
 
     def _make_cpu_card(self, hw: dict, hw_static: dict) -> QFrame:
@@ -462,26 +451,29 @@ class HardwareBoard(QWidget):
 
     def _make_stat_tile(self, title_text: str, value_text: str,
                         pct, detail: str) -> QFrame:
+        """컴팩트한 한 줄 타일: 제목과 값을 같은 줄에 두고 진행바는 바로 아래 둔다."""
         tile = QFrame()
         tile.setProperty("statTile", "true")
         col = QVBoxLayout(tile)
-        col.setContentsMargins(12, 8, 12, 10)
-        col.setSpacing(4)
+        col.setContentsMargins(12, 5, 12, 6)
+        col.setSpacing(2)
+        row = QHBoxLayout()
+        row.setSpacing(6)
         title = QLabel(title_text)
         title.setProperty("statTitle", "true")
-        col.addWidget(title)
+        row.addWidget(title)
+        row.addStretch(1)
         value = QLabel(value_text)
         value.setProperty("statValue", "true")
-        col.addWidget(value)
+        row.addWidget(value)
+        col.addLayout(row)
         if pct is not None:
-            bar = make_meter("primary", 6)
+            bar = make_meter("primary", 5)
             set_meter(bar, pct)
             col.addWidget(bar)
         if detail:
-            detail_label = QLabel(detail)
-            detail_label.setProperty("hwMeta", "true")
-            detail_label.setToolTip(detail)
-            col.addWidget(detail_label)
+            tile.setToolTip(detail)
+            value.setToolTip(detail)
         return tile
 
 
@@ -494,7 +486,7 @@ class RequestList(QWidget):
         super().__init__(parent)
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
-        self._layout.setSpacing(6)
+        self._layout.setSpacing(4)
         self.setSizePolicy(QSizePolicy.Policy.Expanding,
                            QSizePolicy.Policy.Fixed)
         self.setVisible(False)
@@ -525,7 +517,7 @@ class RequestList(QWidget):
         row_frame = QFrame()
         row_frame.setProperty("reqRow", "true")
         row = QHBoxLayout(row_frame)
-        row.setContentsMargins(12, 8, 12, 8)
+        row.setContentsMargins(12, 5, 12, 5)
         row.setSpacing(12)
 
         left = QVBoxLayout()

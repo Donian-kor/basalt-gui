@@ -225,7 +225,7 @@ class StatusPanelMixin:
         inner = QWidget()
         inner.setObjectName("dashboardContent")
         inner_col = QVBoxLayout(inner)
-        inner_col.setSpacing(8)
+        inner_col.setSpacing(5)
         inner_col.setContentsMargins(2, 2, 2, 2)
 
         # 3a) 표 카드 헬퍼(Stitch Light 섹션 카드: 제목 + 오른쪽 힌트 + 표).
