@@ -94,13 +94,22 @@ FIELDS: list[Field] = [
           "조건: kv=int8 또는 fp16 + kv-resident를 20480 이상 숫자로 직접 지정 + 대화 1개. 비우면 끔.\n"
           "디스크에서 블록을 읽으므로 컨텍스트가 kv-resident 안에 다 들 때 손실이 가장 작습니다. Qwen3.8-Flash-Next·Qwen4-35B-A3B 전용.", None),
     Field(ADAPTER_PATH, "LoRA/제어 벡터", "line",
-          "0.12.0 신설. 기본 모델 옆에 붙이는 LoRA 어댑터 또는 제어 벡터입니다"
-          "(Qwen3.8-Flash-Next·Qwen4-35B-A3B·Muse Glimmer 1.5·Mistral 5 Nano·DeepSeek 4.1).\n"
-          "파일 경로 하나, 또는 JSON 객체·목록을 입력합니다. "
-          "예: antislop/adapter_model.safetensors  또는  {\"file\": \"vector.gguf\", \"mode\": \"project\", \"layers\": [12, 29], \"scale\": 0.8}\n"
-          "mode=add/project, decode-only=true(제어 벡터), layers=[첫, 끝], scale=강도(0 제외).\n"
-          "별도 모델 이름(base+adapter 항목)으로 쓰려면 설정 파일의 models에 직접 추가하세요(이 도구는 첫 항목만 편집).\n"
-          "어댑터 항목이 있는 설정에서는 요청마다 model 이름이 필수이고, 모르는 이름은 404입니다. 비우면 끔.", None),
+          "0.12.0 신설. 모델을 다시 받지 않고 말투·행동을 바꾸는 작은 수정 파일을 붙입니다.\n"
+          "LoRA(로라)는 그 수정 파일의 대표적인 종류입니다. 안 쓸 거면 비워 두세요.\n"
+          "쓰는 법: 설정 파일 기준 경로(또는 절대경로)를 적습니다.\n"
+          "예: adapters\\my-lora\\adapter_model.safetensors\n"
+          "또는 LoRA 폴더째: adapters\\my-lora (같은 폴더에 adapter_config.json이 있어야 합니다).\n"
+          ".gguf 형식 LoRA나 제어 벡터는 파일 경로를 그대로 적습니다.\n"
+          "그 모델에 맞는 파일이어야 합니다(Qwen3.8-Flash-Next·Qwen4-35B-A3B·Muse Glimmer 1.5·Mistral 5 Nano·DeepSeek 4.1). "
+          "다른 모델용 파일이면 서버가 시작되지 않으니 칸을 비우고 다시 시작하세요.\n"
+          "제어 벡터나 강도 조절은 JSON으로 적습니다: "
+          "{\"file\": \"adapters/vector.gguf\", \"mode\": \"project\", \"layers\": [12, 29], \"scale\": 0.8}\n"
+          "  - mode: add(더하기) 또는 project(빼기), layers: [처음, 끝] 레이어(생략하면 전체)\n"
+          "  - scale: 강도(기본 1, 0은 안 됨), decode-only: true/false(제어 벡터에서 답변 만들 때만 적용)\n"
+          "여러 어댑터를 별도 모델 이름으로 쓰려면 설정 파일 models에 base 항목을 직접 추가하세요"
+          "(이 도구는 첫 모델 항목만 편집).\n"
+          "저장 후 서버를 다시 시작해야 적용됩니다. 어댑터를 쓰면 VRAM을 조금 더 쓰고 답이 조금 느려질 수 있습니다.\n"
+          "어댑터 항목이 있으면 요청마다 model 이름이 필수입니다(없거나 모르면 404).", None),
     # ---- 모델: 예측·이미지 ----
     Field(("models", 0, "drafter"), "드래프터", "combo",
           "다음 토큰을 미리 예측하는 장치.\n"
