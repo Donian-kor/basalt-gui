@@ -64,9 +64,11 @@ class SlotTilesTest(unittest.TestCase):
         if QApplication.instance() is None:
             cls._app = QApplication([])
 
-    def _slot(self, sid, state, used, n_ctx, tok_s=None):
+    def _slot(self, sid, state, used, n_ctx, tok_s=None,
+              generated=0, hit=None):
         return {"id": sid, "state": state, "ctx_used": used, "n_ctx": n_ctx,
-                "tok_s": tok_s, "is_processing": state == "processing"}
+                "tok_s": tok_s, "generated": generated, "hit": hit,
+                "is_processing": state == "processing"}
 
     def test_empty_slots_hide_tiles(self):
         tiles = dw.SlotTiles()
@@ -78,7 +80,8 @@ class SlotTilesTest(unittest.TestCase):
         tiles = dw.SlotTiles()
         state_ko = {"idle": "대기", "processing": "생성 중"}
         tiles.update_slots([
-            self._slot(0, "processing", 2048, 8192, 42.5),
+            self._slot(0, "processing", 2048, 8192, 42.5,
+                       generated=128, hit={"vram": 0.88}),
             self._slot(1, "idle", 0, 8192),
         ], state_ko)
         self.assertEqual(tiles._layout.count(), 2)
@@ -88,9 +91,14 @@ class SlotTilesTest(unittest.TestCase):
         texts = [label.text() for label in labels]
         self.assertIn("슬롯 0", texts)
         self.assertIn("생성 중", texts)
-        self.assertIn("컨텍스트 25%", texts)
-        self.assertIn("42.5 tok/s", texts)
+        self.assertIn("출력 128 토큰", texts)
+        self.assertIn("VRAM 적중 88%", texts)
+        # 상단 KPI(속도·컨텍스트)와 겹치는 값은 타일에 다시 표시하지 않는다.
+        self.assertNotIn("42.5 tok/s", texts)
+        self.assertFalse(any("컨텍스트" in t for t in texts))
+        # 세부 값은 툴팁에 남겨 둔다.
         self.assertIn("2,048 / 8,192 토큰", first.toolTip())
+        self.assertIn("42.5 tok/s", first.toolTip())
         badge = next(label for label in labels if label.text() == "생성 중")
         self.assertEqual(badge.property("tone"), "green")
         # 단일 GPU 환경에서 의미없던 진행바는 슬롯 타일에서 뺀다.

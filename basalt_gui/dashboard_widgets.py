@@ -150,14 +150,6 @@ def _slot_state_tone(state_ko: str) -> str:
     return "slate"
 
 
-def _context_pct(slot: dict) -> float | None:
-    used = _num(slot.get("ctx_used"))
-    n_ctx = _num(slot.get("n_ctx"))
-    if used is None or not n_ctx or n_ctx <= 0:
-        return None
-    return max(0.0, min(100.0, used / n_ctx * 100.0))
-
-
 class SlotTiles(QWidget):
     """슬롯별 상태를 카드로 보여 주는 가로 묶음(진행바 없이 숫자 중심)."""
 
@@ -216,27 +208,25 @@ class SlotTiles(QWidget):
         head.addWidget(badge)
         col.addLayout(head)
 
-        # 컴팩트 2줄: 아래 줄에 속도와 컨텍스트 비율만 두고 세부 수치는 툴팁으로 보낸다.
+        # 컴팩트 2줄: 아래 줄에는 상단 KPI와 겹치지 않는 슬롯 고유 정보만 둔다.
         body = QHBoxLayout()
         body.setSpacing(6)
-        speed = slot.get("tok_s")
-        speed_label = QLabel(
-            f"{_fmt_num(speed)} tok/s" if speed is not None else "-")
-        speed_label.setProperty("slotSpeed", "true")
-        body.addWidget(speed_label)
+        generated_label = QLabel(f"출력 {_fmt_int(slot.get('generated'))} 토큰")
+        generated_label.setProperty("slotOutput", "true")
+        body.addWidget(generated_label)
         body.addStretch(1)
-        used, n_ctx = slot.get("ctx_used"), slot.get("n_ctx")
-        pct = _context_pct(slot)
-        if pct is None:
-            ctx_text = "컨텍스트 -"
+        hit = _fmt_pct((slot.get("hit") or {}).get("vram"))
+        if hit != "-":
+            meta_text = f"VRAM 적중 {hit}"
         else:
-            ctx_text = f"컨텍스트 {pct:.0f}%"
-        ctx_label = QLabel(ctx_text)
-        ctx_label.setProperty("slotMeta", "true")
-        body.addWidget(ctx_label)
+            meta_text = "VRAM 적중 -"
+        meta_label = QLabel(meta_text)
+        meta_label.setProperty("slotMeta", "true")
+        body.addWidget(meta_label)
         col.addLayout(body)
 
-        hit = _fmt_pct((slot.get("hit") or {}).get("vram"))
+        used, n_ctx = slot.get("ctx_used"), slot.get("n_ctx")
+        speed = slot.get("tok_s")
         accepted, offered = slot.get("drafts_accepted"), slot.get("drafts_offered")
         draft_pct = ""
         try:

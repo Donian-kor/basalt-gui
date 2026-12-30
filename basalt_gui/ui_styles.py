@@ -225,7 +225,7 @@ QFrame[slotTile="true"] {{
     border-radius: 9px;
 }}
 QLabel[slotName="true"] {{ color: #334155; font-size: 9pt; font-weight: 700; }}
-QLabel[slotSpeed="true"] {{ color: #0F172A; font-size: 11pt; font-weight: 700; }}
+QLabel[slotOutput="true"] {{ color: #0F172A; font-size: 10pt; font-weight: 700; }}
 QLabel[slotMeta="true"] {{ color: #64748B; font-size: 9pt; }}
 QLabel[slotValue="true"] {{ color: #0F172A; font-size: 12pt; font-weight: 700; }}
 QLabel[slotState="true"] {{
