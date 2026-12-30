@@ -117,6 +117,12 @@ class Fields012Test(unittest.TestCase):
                      ("server", "log-colors")):
             self.assertIn(path, paths)
 
+    def test_adapter_is_right_after_model_file(self):
+        # LoRA/제어 벡터는 모델 파일 바로 아래에 둔다.
+        paths = [f.path for f in fields.FIELDS]
+        self.assertEqual(paths.index(("models", 0, "adapter")),
+                         paths.index(("models", 0, "model")) + 1)
+
     def test_kv_resident_accepts_text_values(self):
         # 0.12.0: kv-resident는 숫자 외에 host/auto 문자열도 받는다.
         f = next(f for f in fields.FIELDS if f.path == ("models", 0, "kv-resident"))

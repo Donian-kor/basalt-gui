@@ -44,6 +44,23 @@ FIELDS: list[Field] = [
           ".basalt 팩 경로. Basalt 설치 폴더 기준 상대경로(models/...) 또는 절대경로.\n"
           "models 폴더에서 찾은 팩 중에서 고릅니다. 폴더 밖 파일은 찾아보기 버튼으로 고를 수 있습니다.\n"
           "여러 파일로 나뉜 팩(NAME-01.basalt, NAME-02.basalt...)은 1번 파트만 고를 수 있습니다. 나머지는 자동으로 찾습니다."),
+    Field(ADAPTER_PATH, "LoRA/제어 벡터", "line",
+          "0.12.0 신설. 모델을 다시 받지 않고 말투·행동을 바꾸는 작은 수정 파일을 붙입니다.\n"
+          "LoRA(로라)는 그 수정 파일의 대표적인 종류입니다. 안 쓸 거면 비워 두세요.\n"
+          "쓰는 법: 설정 파일 기준 경로(또는 절대경로)를 적거나, 오른쪽 찾아보기 버튼에서 파일 또는 폴더를 고릅니다.\n"
+          "예: adapters\\my-lora\\adapter_model.safetensors\n"
+          "또는 LoRA 폴더째: adapters\\my-lora (같은 폴더에 adapter_config.json이 있어야 합니다).\n"
+          ".gguf 형식 LoRA나 제어 벡터는 파일 경로를 그대로 적습니다.\n"
+          "그 모델에 맞는 파일이어야 합니다(Qwen3.8-Flash-Next·Qwen4-35B-A3B·Muse Glimmer 1.5·Mistral 5 Nano·DeepSeek 4.1). "
+          "다른 모델용 파일이면 서버가 시작되지 않으니 칸을 비우고 다시 시작하세요.\n"
+          "제어 벡터나 강도 조절은 JSON으로 적습니다: "
+          "{\"file\": \"adapters/vector.gguf\", \"mode\": \"project\", \"layers\": [12, 29], \"scale\": 0.8}\n"
+          "  - mode: add(더하기) 또는 project(빼기), layers: [처음, 끝] 레이어(생략하면 전체)\n"
+          "  - scale: 강도(기본 1, 0은 안 됨), decode-only: true/false(제어 벡터에서 답변 만들 때만 적용)\n"
+          "여러 어댑터를 별도 모델 이름으로 쓰려면 설정 파일 models에 base 항목을 직접 추가하세요"
+          "(이 도구는 첫 모델 항목만 편집).\n"
+          "저장 후 서버를 다시 시작해야 적용됩니다. 어댑터를 쓰면 VRAM을 조금 더 쓰고 답이 조금 느려질 수 있습니다.\n"
+          "어댑터 항목이 있으면 요청마다 model 이름이 필수입니다(없거나 모르면 404).", None),
     Field(("models", 0, "gpu"), "GPU", "line",
           "0 = 첫 번째 그래픽카드. 여러 장이면 '0,1'처럼 쉼표로 연결합니다.", "0"),
     Field(("models", 0, "gpu-mode"), "GPU 모드", "combo",
@@ -93,23 +110,6 @@ FIELDS: list[Field] = [
           "0.12.0부터 kv=int8(코드+스케일)과 kv=fp16(원본 FP16 블록)을 지원합니다.\n"
           "조건: kv=int8 또는 fp16 + kv-resident를 20480 이상 숫자로 직접 지정 + 대화 1개. 비우면 끔.\n"
           "디스크에서 블록을 읽으므로 컨텍스트가 kv-resident 안에 다 들 때 손실이 가장 작습니다. Qwen3.8-Flash-Next·Qwen4-35B-A3B 전용.", None),
-    Field(ADAPTER_PATH, "LoRA/제어 벡터", "line",
-          "0.12.0 신설. 모델을 다시 받지 않고 말투·행동을 바꾸는 작은 수정 파일을 붙입니다.\n"
-          "LoRA(로라)는 그 수정 파일의 대표적인 종류입니다. 안 쓸 거면 비워 두세요.\n"
-          "쓰는 법: 설정 파일 기준 경로(또는 절대경로)를 적거나, 오른쪽 파일·폴더 버튼으로 고릅니다.\n"
-          "예: adapters\\my-lora\\adapter_model.safetensors\n"
-          "또는 LoRA 폴더째: adapters\\my-lora (같은 폴더에 adapter_config.json이 있어야 합니다).\n"
-          ".gguf 형식 LoRA나 제어 벡터는 파일 경로를 그대로 적습니다.\n"
-          "그 모델에 맞는 파일이어야 합니다(Qwen3.8-Flash-Next·Qwen4-35B-A3B·Muse Glimmer 1.5·Mistral 5 Nano·DeepSeek 4.1). "
-          "다른 모델용 파일이면 서버가 시작되지 않으니 칸을 비우고 다시 시작하세요.\n"
-          "제어 벡터나 강도 조절은 JSON으로 적습니다: "
-          "{\"file\": \"adapters/vector.gguf\", \"mode\": \"project\", \"layers\": [12, 29], \"scale\": 0.8}\n"
-          "  - mode: add(더하기) 또는 project(빼기), layers: [처음, 끝] 레이어(생략하면 전체)\n"
-          "  - scale: 강도(기본 1, 0은 안 됨), decode-only: true/false(제어 벡터에서 답변 만들 때만 적용)\n"
-          "여러 어댑터를 별도 모델 이름으로 쓰려면 설정 파일 models에 base 항목을 직접 추가하세요"
-          "(이 도구는 첫 모델 항목만 편집).\n"
-          "저장 후 서버를 다시 시작해야 적용됩니다. 어댑터를 쓰면 VRAM을 조금 더 쓰고 답이 조금 느려질 수 있습니다.\n"
-          "어댑터 항목이 있으면 요청마다 model 이름이 필수입니다(없거나 모르면 404).", None),
     # ---- 모델: 예측·이미지 ----
     Field(("models", 0, "drafter"), "드래프터", "combo",
           "다음 토큰을 미리 예측하는 장치.\n"

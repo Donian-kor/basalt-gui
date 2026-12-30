@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -403,17 +404,13 @@ class SettingsFormMixin:
                 self._watch_field_changes(w, f.path)
                 if wide:
                     # 긴 경로 입력은 한 줄 전체를 쓰고, 찾기·추천 버튼은 오른쪽 끝에 둔다.
-                    if f.path == ADAPTER_PATH:
-                        # 파일 선택과 폴더 선택 버튼을 둘 다 둔다(PEFT LoRA는 폴더 단위).
-                        grid.addWidget(w, r, base + 1, 1, cols - 4)
-                        grid.addWidget(self._make_adapter_file_browse_button(), r, cols - 3)
-                        grid.addWidget(self._make_adapter_folder_browse_button(), r, cols - 2)
+                    grid.addWidget(w, r, base + 1, 1, cols - 3)
+                    if f.path == MODEL_PATH:
+                        grid.addWidget(self._make_model_browse_button(), r, cols - 2)
+                    elif f.path == ADAPTER_PATH:
+                        grid.addWidget(self._make_adapter_browse_button(), r, cols - 2)
                     else:
-                        grid.addWidget(w, r, base + 1, 1, cols - 3)
-                        if f.path == MODEL_PATH:
-                            grid.addWidget(self._make_model_browse_button(), r, cols - 2)
-                        else:
-                            grid.addWidget(self._make_profile_browse_button(), r, cols - 2)
+                        grid.addWidget(self._make_profile_browse_button(), r, cols - 2)
                     grid.addWidget(self._make_rec_button(f), r, cols - 1)
                 else:
                     w.setMinimumWidth(76)
@@ -616,20 +613,23 @@ class SettingsFormMixin:
             ".prof 프로필 파일을 고릅니다(data/profiles 폴더 아래면 상대경로로 넣습니다).")
         return browse
 
-    def _make_adapter_file_browse_button(self) -> QPushButton:
-        """LoRA/제어 벡터 파일(.safetensors·.gguf)을 고르는 버튼."""
-        return self._make_browse_button(
-            self._on_browse_adapter_file, "LoRA/제어 벡터 파일 찾아보기",
-            "LoRA 어댑터(.safetensors)나 제어 벡터(.gguf) 파일을 고릅니다.\n"
-            "PEFT LoRA는 adapter_model.safetensors 파일을 고르거나, 옆의 폴더 버튼으로 폴더를 고르세요.")
-
-    def _make_adapter_folder_browse_button(self) -> QPushButton:
-        """PEFT LoRA 폴더를 고르는 버튼."""
-        browse = self._make_browse_button(
-            self._on_browse_adapter_folder, "LoRA/제어 벡터 폴더 찾아보기",
-            "PEFT LoRA가 들어 있는 폴더를 고릅니다"
-            "(adapter_config.json과 adapter_model.safetensors가 함께 있는 폴더).")
-        browse.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DirOpenIcon))
+    def _make_adapter_browse_button(self) -> QPushButton:
+        """LoRA/제어 벡터 파일 또는 PEFT 폴더를 한 버튼 메뉴로 고른다."""
+        browse = QPushButton()
+        browse.setProperty("flat", "true")
+        browse.setToolTip(
+            "LoRA/제어 벡터 파일 또는 PEFT LoRA 폴더를 고릅니다.\n"
+            "파일: .safetensors 어댑터 또는 .gguf LoRA·제어 벡터\n"
+            "폴더: adapter_config.json과 adapter_model.safetensors가 함께 있는 LoRA 폴더")
+        _set_button_icon(browse, QStyle.StandardPixmap.SP_DialogOpenButton,
+                         "LoRA/제어 벡터 찾아보기", icon_only=True)
+        browse.setFixedSize(22, 22)  # 압축 배치용
+        menu = QMenu(browse)
+        file_action = menu.addAction("파일 선택...")
+        file_action.triggered.connect(self._on_browse_adapter_file)
+        folder_action = menu.addAction("폴더 선택...")
+        folder_action.triggered.connect(self._on_browse_adapter_folder)
+        browse.setMenu(menu)
         return browse
 
     def _adapter_dialog_start(self) -> str:
