@@ -32,6 +32,10 @@ PySide6가 필요합니다(`pip install -r requirements.txt`). Basalt 설치 폴
 - **가격 및 누계**: `사용량` 버튼에서 입력/출력/캐시 단가(백만 토큰당 USD)를 설정합니다.
   서버에 저장된 가격이 없으면 Qwen4-35B-A3B 공식 API 가격(알리바바 클라우드 Model Studio,
   싱가포르 기준 입력 $0.06 · 출력 $0.36 · 캐시 히트 $0.003 / 1M)이 기본값으로 채워집니다.
+  `프리셋`에서 GPT-6.2 Sol·GPT-6.3 Astra(OpenAI), Claude Sonnet 5.6·Opus 5.6(Anthropic),
+  Gemini 3.8 Flash·4 Argon(Google) 공식 가격(2026-12 기준)을 바로 넣을 수 있고,
+  `같은 사용량을 유료 API 가격으로 계산하면` 표에서 지금 누계를 각 API 가격으로
+  계산한 비용을 싼 순서로 비교합니다.
 - **추천값(✓)**: 기준 사양(Ryzen 5 9600 · RTX 5060 8GB · RAM 32GB)과 같으면 측정된
   최적값을, 다른 PC에서는 공식 기본값만 추천합니다. 컴퓨터마다 다른 항목은 버튼이 꺼집니다.
 - **로그**: 화면은 새 시작마다 깨끗하게, 파일(`%LOCALAPPDATA%\BasaltGui\basalt_gui.log`)은

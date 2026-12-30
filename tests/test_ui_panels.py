@@ -264,6 +264,47 @@ class PricingDefaultTest(unittest.TestCase):
         self.assertEqual(stub._p_cw.text(), "")
         self.assertEqual(stub._p_ch.text(), "0.003")
 
+    def test_preset_combo_offers_latest_paid_apis(self):
+        stub = self._open_with_totals({})
+        labels = [stub._p_preset.itemText(i)
+                  for i in range(stub._p_preset.count())]
+        self.assertEqual(len(labels), len(pricing_dialog.PRICE_PRESETS))
+        for name in ("GPT-6.2 Sol", "GPT-6.3 Astra", "Claude Sonnet 5.6",
+                     "Claude Opus 5.6", "Gemini 3.8 Flash", "Gemini 4 Argon"):
+            self.assertTrue(any(name in t for t in labels), name)
+        # 첫 항목은 기본값(Qwen4)이어야 한다.
+        self.assertIn("Qwen4-35B-A3B", labels[0])
+
+    def test_preset_selection_fills_official_prices(self):
+        stub = self._open_with_totals({
+            "prompt": 1000000, "reused": 0, "written": 0})
+        idx = next(i for i in range(stub._p_preset.count())
+                   if "Claude Sonnet 5.6" in stub._p_preset.itemText(i))
+        stub._p_preset.setCurrentIndex(idx)
+        # Claude Sonnet 5.6 공식 가격: 입력 $2 · 출력 $10 · 캐시 쓰기(5분) $2.5 · 히트 $0.1
+        self.assertEqual(stub._p_in.text(), "2")
+        self.assertEqual(stub._p_out.text(), "10")
+        self.assertEqual(stub._p_cw.text(), "2.5")
+        self.assertEqual(stub._p_ch.text(), "0.1")
+        # 미리보기: 입력 1M이 전부 쓰기 요금으로 계산된다(1M × $2.5).
+        self.assertEqual(stub._p_cost.text(), "$2.50")
+
+    def test_compare_table_ranks_apis_by_cost(self):
+        stub = self._open_with_totals({
+            "prompt": 1000000, "reused": 0, "written": 1000000})
+        table = stub._p_cmp
+        self.assertEqual(table.rowCount(), len(pricing_dialog.PRICE_PRESETS))
+        costs = [float(table.item(r, 5).text().lstrip("$").replace(",", ""))
+                 for r in range(table.rowCount())]
+        self.assertEqual(costs, sorted(costs))
+        # 가장 싼 것은 기본값 Qwen4(입력 $0.06 + 출력 $0.36 = $0.42)다.
+        self.assertIn("Qwen4", table.item(0, 0).text())
+        self.assertEqual(table.item(0, 5).text(), "$0.420")
+        # 캐시 쓰기 요금이 없는 제공사는 '-'로 표시한다.
+        qwen_row = next(r for r in range(table.rowCount())
+                        if "Qwen4" in table.item(r, 0).text())
+        self.assertEqual(table.item(qwen_row, 2).text(), "-")
+
 
 @unittest.skipUnless(QApplication is not None, "PySide6 없음")
 class RecommendButtonParentTest(unittest.TestCase):

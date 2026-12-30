@@ -8,15 +8,20 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QComboBox,
     QDialog,
     QFormLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
 )
 
@@ -26,12 +31,75 @@ from .formatters import _big, _dur_ms, _fmt_int, _price_str, _short, _usd
 # 출처: https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b (2026-12 기준)
 # 캐시 쓰기는 비워 둔다: 암시적 캐시는 쓰기 할증이 없어 입력 가격($0.06)이 적용된다.
 # 명시적 캐시 생성은 5분 $0.075 / 1시간 $0.12, 명시적 캐시 히트는 $0.003.
-QWEN4_35B_A3B_PRICING = {
-    "cost_input_per_million": 0.06,
-    "cost_output_per_million": 0.36,
-    "cost_cache_write_per_million": None,
-    "cost_cache_hit_per_million": 0.003,
-}
+#
+# 가격 프리셋: 유명 상용 API 공식 단가(USD/1M 토큰, 2026-12 각 제공사 공식 가격 문서 확인).
+#   - OpenAI: developers.openai.com/api/docs/pricing — 272K 토큰 이하 Short 요금.
+#     암시적 캐시 쓰기에는 요금이 없어 캐시 쓰기를 비워 입력 가격을 적용한다.
+#   - Anthropic: platform.claude.com/docs/en/about-claude/pricing — 캐시 쓰기에 5분 쓰기
+#     요금(입력의 1.25배)을 넣는다(1시간 쓰기는 2배). 캐시 히트는 입력의 0.05배.
+#   - Google: ai.google.dev/gemini-api/docs/pricing — 암시적 캐시만 지원해 쓰기 요금 없음.
+#     Gemini 4 Argon은 2026-12-01부터, Gemini 3.8 Flash는 2026-12-31까지의 가격.
+PRICE_PRESETS = [
+    {
+        "label": "Qwen4-35B-A3B (기본값)",
+        "cost_input_per_million": 0.06,
+        "cost_output_per_million": 0.36,
+        "cost_cache_write_per_million": None,
+        "cost_cache_hit_per_million": 0.003,
+    },
+    {
+        "label": "GPT-6.2 Sol · OpenAI",
+        "cost_input_per_million": 2.00,
+        "cost_output_per_million": 10.00,
+        "cost_cache_write_per_million": None,
+        "cost_cache_hit_per_million": 0.10,
+    },
+    {
+        "label": "GPT-6.3 Astra · OpenAI",
+        "cost_input_per_million": 8.00,
+        "cost_output_per_million": 40.00,
+        "cost_cache_write_per_million": None,
+        "cost_cache_hit_per_million": 0.40,
+    },
+    {
+        "label": "Claude Sonnet 5.6 · Anthropic",
+        "cost_input_per_million": 2.00,
+        "cost_output_per_million": 10.00,
+        "cost_cache_write_per_million": 2.50,
+        "cost_cache_hit_per_million": 0.10,
+    },
+    {
+        "label": "Claude Opus 5.6 · Anthropic",
+        "cost_input_per_million": 4.00,
+        "cost_output_per_million": 20.00,
+        "cost_cache_write_per_million": 5.00,
+        "cost_cache_hit_per_million": 0.20,
+    },
+    {
+        "label": "Gemini 3.8 Flash · Google",
+        "cost_input_per_million": 0.75,
+        "cost_output_per_million": 3.75,
+        "cost_cache_write_per_million": None,
+        "cost_cache_hit_per_million": 0.075,
+    },
+    {
+        "label": "Gemini 4 Argon · Google",
+        "cost_input_per_million": 4.00,
+        "cost_output_per_million": 20.00,
+        "cost_cache_write_per_million": None,
+        "cost_cache_hit_per_million": 0.20,
+    },
+]
+QWEN4_35B_A3B_PRICING = PRICE_PRESETS[0]
+PRICE_PRESETS_TOOLTIP = (
+    "유료 API 공식 가격(2026-12 확인, USD/1M 토큰)\n"
+    "GPT-6.2 Sol: 입력 $2 · 출력 $10 · 캐시 히트 $0.10 (OpenAI, 272K 토큰 이하 Short 요금)\n"
+    "GPT-6.3 Astra: 입력 $8 · 출력 $40 · 캐시 히트 $0.40 (OpenAI, Short 요금)\n"
+    "Claude Sonnet 5.6: 입력 $2 · 출력 $10 · 캐시 쓰기(5분) $2.5 · 캐시 히트 $0.10\n"
+    "Claude Opus 5.6: 입력 $4 · 출력 $20 · 캐시 쓰기(5분) $5 · 캐시 히트 $0.20\n"
+    "Gemini 3.8 Flash: 입력 $0.75 · 출력 $3.75 · 캐시 히트 $0.075 (2026년까지만 유효)\n"
+    "Gemini 4 Argon: 입력 $4 · 출력 $20 · 캐시 히트 $0.20 (2026-12-01부터)\n"
+    "출처: 각 제공사 공식 가격 문서")
 QWEN4_35B_A3B_PRICE_TOOLTIP = (
     "Qwen4-35B-A3B 공식 API 가격(알리바바 클라우드 Model Studio, 싱가포르, USD/1M 토큰)\n"
     "입력 $0.06 · 출력 $0.36 · 캐시 히트 $0.003\n"
@@ -100,8 +168,36 @@ class PricingMixin:
         self._p_since.setProperty("hint", "true")
         root.addWidget(self._p_since)
 
+        # 비교 표: 지금 누계를 유료 API 가격으로 계산하면 얼마인지 보여준다.
+        cmp_title = QLabel("같은 사용량을 유료 API 가격으로 계산하면")
+        cmp_title.setStyleSheet("font-weight: 700;")
+        cmp_tip = (PRICE_PRESETS_TOOLTIP
+                   + "\n비용 계산: (프롬프트 − 캐시 재사용) × 캐시 쓰기 + 재사용 × 캐시 히트"
+                     " + 출력 × 출력 가격\n캐시 쓰기가 '-'면 쓰기 요금이 없어 입력 가격이 적용됩니다.")
+        cmp_title.setToolTip(cmp_tip)
+        root.addWidget(cmp_title)
+        self._p_cmp = QTableWidget(0, 6)
+        self._p_cmp.setHorizontalHeaderLabels(
+            ["API 모델", "입력 $/M", "캐시 쓰기 $/M", "캐시 히트 $/M", "출력 $/M", "이 누계 비용"])
+        self._p_cmp.verticalHeader().setVisible(False)
+        self._p_cmp.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._p_cmp.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self._p_cmp.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        cmp_header = self._p_cmp.horizontalHeader()
+        cmp_header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        cmp_header.setStretchLastSection(True)
+        self._p_cmp.setToolTip(cmp_tip)
+        root.addWidget(self._p_cmp)
+
         form = QFormLayout()
         form.setSpacing(6)
+        # 프리셋: 선택하면 아래 가격 칸에 그 API의 공식 가격을 채운다.
+        self._p_preset = QComboBox()
+        for preset in PRICE_PRESETS:
+            self._p_preset.addItem(preset["label"])
+        self._p_preset.setToolTip(PRICE_PRESETS_TOOLTIP
+                                  + "\n선택하면 가격 칸에 그 값을 채웁니다.")
+        form.addRow("프리셋", self._p_preset)
         self._p_in = self._price_field(form, "입력")
         self._p_out = self._price_field(form, "출력")
         self._p_cw = self._price_field(form, "캐시 쓰기")
@@ -127,12 +223,6 @@ class PricingMixin:
                                  "이전 누계는 서버가 .prev.json에 보관합니다.")
         self._p_reset.clicked.connect(self._on_reset_totals)
         row.addWidget(self._p_reset)
-        self._p_default = QPushButton("Qwen4 공식 가격")
-        self._p_default.setProperty("flat", "true")
-        self._p_default.setToolTip(
-            QWEN4_35B_A3B_PRICE_TOOLTIP + "\n이 값을 입력 칸에 다시 채웁니다.")
-        self._p_default.clicked.connect(self._apply_default_pricing)
-        row.addWidget(self._p_default)
         row.addStretch(1)
         close_btn = QPushButton("취소")
         close_btn.setProperty("flat", "true")
@@ -160,6 +250,9 @@ class PricingMixin:
 
         for e in (self._p_in, self._p_out, self._p_cw, self._p_ch):
             e.textChanged.connect(self._price_preview)
+        # 가격 칸을 만든 뒤 연결한다: 프리셋 콤보는 처음 항목이 채워질 때 신호를 내므로
+        # 가격 칸이 생기기 전에 연결하면 아직 없는 칸에 접근하게 된다.
+        self._p_preset.currentIndexChanged.connect(self._on_preset_selected)
         self._reset_armed = False
         # 무장 해제 타이머는 이 대화상자에 귀속한다. 대화상자를 닫은 뒤에도
         # 남아 있으면 다음에 연 대화상자의 무장을 잘못 풀 수 있다.
@@ -173,16 +266,25 @@ class PricingMixin:
         dlg.exec()
         timer.stop()
 
-    def _apply_default_pricing(self):
-        """Qwen4-35B-A3B 공식 API 가격을 가격 입력 칸에 채운다(기본값)."""
+    def _apply_preset(self, preset: dict):
+        """프리셋 한 개의 공식 가격을 가격 입력 칸에 채운다."""
         for field, key in (
             (self._p_in, "cost_input_per_million"),
             (self._p_out, "cost_output_per_million"),
             (self._p_cw, "cost_cache_write_per_million"),
             (self._p_ch, "cost_cache_hit_per_million"),
         ):
-            value = QWEN4_35B_A3B_PRICING[key]
+            value = preset[key]
             field.setText("" if value is None else _price_str(value))
+
+    def _apply_default_pricing(self):
+        """Qwen4-35B-A3B 공식 API 가격(프리셋 첫 항목)을 가격 입력 칸에 채운다."""
+        self._apply_preset(PRICE_PRESETS[0])
+
+    def _on_preset_selected(self, idx: int):
+        """프리셋 콤보에서 고른 API의 공식 가격을 가격 칸에 채운다."""
+        if 0 <= idx < len(PRICE_PRESETS):
+            self._apply_preset(PRICE_PRESETS[idx])
 
     def _price_field(self, form: QFormLayout, label: str) -> QLineEdit:
         """가격 입력 한 칸(빈 칸 = 서버 가격 미지정)."""
@@ -230,6 +332,41 @@ class PricingMixin:
         ph = _price_str(inp)
         self._p_cw.setPlaceholderText(ph)
         self._p_ch.setPlaceholderText(ph)
+        self._update_price_compare()
+
+    def _update_price_compare(self):
+        """같은 누계를 프리셋 API 가격 각각으로 계산해 비교 표를 채운다(싼 순서)."""
+        t = (self._last_state or {}).get("totals") or {}
+        given = t.get("prompt") or 0
+        held = min(t.get("reused") or 0, given)
+        written = t.get("written") or 0
+        rows = []
+        for preset in PRICE_PRESETS:
+            cw = preset["cost_cache_write_per_million"]
+            cw = preset["cost_input_per_million"] if cw is None else cw
+            ch = preset["cost_cache_hit_per_million"]
+            ch = preset["cost_input_per_million"] if ch is None else ch
+            cost = ((given - held) * cw + held * ch
+                    + written * preset["cost_output_per_million"]) / 1e6
+            rows.append((preset, cost))
+        rows.sort(key=lambda item: item[1])
+        self._p_cmp.setRowCount(len(rows))
+        for r, (preset, cost) in enumerate(rows):
+            texts = [
+                preset["label"],
+                _price_str(preset["cost_input_per_million"]),
+                "-" if preset["cost_cache_write_per_million"] is None
+                else _price_str(preset["cost_cache_write_per_million"]),
+                _price_str(preset["cost_cache_hit_per_million"]),
+                _price_str(preset["cost_output_per_million"]),
+                _usd(cost),
+            ]
+            for c, text in enumerate(texts):
+                item = QTableWidgetItem(text)
+                if c:
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight
+                                          | Qt.AlignmentFlag.AlignVCenter)
+                self._p_cmp.setItem(r, c, item)
 
     def _on_save_pricing(self):
         """저장: 웹 UI savePricing()과 같은 본문으로 POST api/pricing."""
