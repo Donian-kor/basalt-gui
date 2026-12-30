@@ -176,13 +176,8 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self.version_label = QLabel("Basalt 버전 확인 중…")
         self.version_label.setProperty("hint", "true")
         self.version_label.setAccessibleName("현재 Basalt 버전")
+        self.version_label.setOpenExternalLinks(True)
         title_col.addWidget(self.version_label)
-        self.update_label = QLabel("")
-        self.update_label.setProperty("hint", "true")
-        self.update_label.setAccessibleName("Basalt 업데이트 안내")
-        self.update_label.setOpenExternalLinks(True)
-        self.update_label.setVisible(False)
-        title_col.addWidget(self.update_label)
         self._local_basalt_version = ""
         self._latest_release = {}
         self._release_check_done = False
@@ -457,49 +452,55 @@ class MainWindow(PricingMixin, BenchPanelMixin, StatusPanelMixin, LogPanelMixin,
         self._refresh_update_notice()
 
     def _refresh_update_notice(self):
-        """현재 버전과 최신 릴리즈를 비교해 업데이트 안내 또는 최신 상태를 표시한다."""
-        label = getattr(self, "update_label", None)
+        """현재 버전과 최신 릴리즈를 비교해 버전 라벨 하나에 상태를 표시한다."""
+        label = getattr(self, "version_label", None)
         if label is None:
             return
+        current = str(getattr(self, "_local_basalt_version", "") or "").strip()
         release = self._latest_release if isinstance(self._latest_release, dict) else {}
         latest = str(release.get("version") or "").strip()
         url = str(release.get("html_url") or release.get("url") or "").strip()
         published = str(release.get("published_date") or "").strip()
-        current = str(getattr(self, "_local_basalt_version", "") or "").strip()
         comparable = bool(_parse_version_nums(latest) and _parse_version_nums(current))
-        if not latest or not current or not comparable:
-            label.setVisible(False)
-            label.setText("")
+
+        if not current:
+            label.setText("Basalt 버전 확인 불가")
             label.setToolTip("")
             return
+
+        base = f"Basalt {current}"
+        if not comparable:
+            label.setText(base)
+            label.setToolTip("")
+            return
+
         date_text = f" ({published} 출시)" if published else ""
         if _is_newer_version(latest, current):
-            label.setText(
-                f'<a href="{url}">새 릴리즈 v{latest}{date_text}이 나왔어요 — 업데이트 확인</a>' if url
-                else f"새 릴리즈 v{latest}{date_text}이 나왔어요"
+            link = (
+                f'<a href="{url}">v{latest}{date_text} 업데이트 확인</a>' if url
+                else f"v{latest}{date_text} 업데이트 가능"
             )
-            tooltip = f"원본 Basalt 저장소의 최신 릴리즈: v{latest}"
+            label.setText(f"{base} · 새 릴리즈 {link}")
+            tooltip = f"원본 Basalt 최신 릴리즈: v{latest}"
             if published:
                 tooltip += f" (출시일: {published})"
             label.setToolTip(tooltip)
-            label.setVisible(True)
             return
-        # 최신 릴리즈와 같거나(또는 로컬이 더 새로우면) 최신 상태로 안내한다.
-        label.setText(f"최신 버전 사용 중 (v{current})")
+
+        # 최신 릴리즈와 같거나 로컬이 더 새로우면 최신 상태로 표시한다.
         tooltip = f"원본 Basalt 최신 릴리즈: v{latest}"
         if published:
             tooltip += f" (출시일: {published})"
+        label.setText(f"{base} · 최신 버전 사용 중")
         label.setToolTip(tooltip)
-        label.setVisible(True)
 
     def _on_basalt_version(self, version):
         """조회된 현재 Basalt 버전을 헤더 라벨과 상태 카드 칩에 표시한다."""
         text = str(version or "").strip()
         self._local_basalt_version = text
-        shown = f"Basalt {text}" if text else "Basalt 버전 확인 불가"
         label = getattr(self, "version_label", None)
-        if label is not None:
-            label.setText(shown)
+        if label is not None and not text:
+            label.setText("Basalt 버전 확인 불가")
         chip = getattr(self, "_version_chip", None)
         if chip is not None:
             chip.setText(f"Basalt {text}" if text else "Basalt -")
