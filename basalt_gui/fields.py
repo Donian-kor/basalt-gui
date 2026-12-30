@@ -96,7 +96,7 @@ FIELDS: list[Field] = [
     Field(ADAPTER_PATH, "LoRA/제어 벡터", "line",
           "0.12.0 신설. 모델을 다시 받지 않고 말투·행동을 바꾸는 작은 수정 파일을 붙입니다.\n"
           "LoRA(로라)는 그 수정 파일의 대표적인 종류입니다. 안 쓸 거면 비워 두세요.\n"
-          "쓰는 법: 설정 파일 기준 경로(또는 절대경로)를 적습니다.\n"
+          "쓰는 법: 설정 파일 기준 경로(또는 절대경로)를 적거나, 오른쪽 파일·폴더 버튼으로 고릅니다.\n"
           "예: adapters\\my-lora\\adapter_model.safetensors\n"
           "또는 LoRA 폴더째: adapters\\my-lora (같은 폴더에 adapter_config.json이 있어야 합니다).\n"
           ".gguf 형식 LoRA나 제어 벡터는 파일 경로를 그대로 적습니다.\n"

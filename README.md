@@ -33,7 +33,8 @@ PySide6가 필요합니다(`pip install -r requirements.txt`). Basalt 설치 폴
   `pool-affinity`(자동 풀 코어 선택).
 - `kv-resident`에 숫자 셀 수 외에 `host`·`auto`를 입력할 수 있습니다(Mistral 5 Nano·Muse Glimmer 1.5).
 - `kv-disk`는 `kv=int8` 외에 `kv=fp16`도 지원합니다.
-- `adapter` 입력칸은 경로 문자열과 JSON 객체·목록을 모두 받습니다. 별도 모델 이름(`base`+`adapter`)으로
+- `adapter` 입력칸은 모델 파일처럼 한 줄 전체 폭이며 파일·폴더 선택 버튼이 있습니다.
+  경로 문자열과 JSON 객체·목록을 모두 받습니다. 별도 모델 이름(`base`+`adapter`)으로
   여러 항목을 쓰려면 설정 파일의 `models`에 직접 추가해야 합니다(이 도구는 첫 모델 항목만 편집).
 - 어댑터 항목이 있는 설정에서는 요청마다 `model` 이름이 필수입니다(없거나 모르면 404).
 - 0.12.0 동작 변경 메모: Hy4-flash 기본 `vram-reserve-mib` 1,536 → 512MiB, `suffix-draft`는

@@ -379,7 +379,7 @@ class SettingsFormMixin:
             for f in FIELDS:
                 if not f.path[:len(_prefix)] == _prefix:
                     continue
-                wide = f.path in (MODEL_PATH, PROFILE_PATH)
+                wide = f.path in (MODEL_PATH, PROFILE_PATH, ADAPTER_PATH)
                 if wide and cell_in_row:
                     r += 1
                     cell_in_row = 0
@@ -403,11 +403,17 @@ class SettingsFormMixin:
                 self._watch_field_changes(w, f.path)
                 if wide:
                     # 긴 경로 입력은 한 줄 전체를 쓰고, 찾기·추천 버튼은 오른쪽 끝에 둔다.
-                    grid.addWidget(w, r, base + 1, 1, cols - 3)
-                    if f.path == MODEL_PATH:
-                        grid.addWidget(self._make_model_browse_button(), r, cols - 2)
+                    if f.path == ADAPTER_PATH:
+                        # 파일 선택과 폴더 선택 버튼을 둘 다 둔다(PEFT LoRA는 폴더 단위).
+                        grid.addWidget(w, r, base + 1, 1, cols - 4)
+                        grid.addWidget(self._make_adapter_file_browse_button(), r, cols - 3)
+                        grid.addWidget(self._make_adapter_folder_browse_button(), r, cols - 2)
                     else:
-                        grid.addWidget(self._make_profile_browse_button(), r, cols - 2)
+                        grid.addWidget(w, r, base + 1, 1, cols - 3)
+                        if f.path == MODEL_PATH:
+                            grid.addWidget(self._make_model_browse_button(), r, cols - 2)
+                        else:
+                            grid.addWidget(self._make_profile_browse_button(), r, cols - 2)
                     grid.addWidget(self._make_rec_button(f), r, cols - 1)
                 else:
                     w.setMinimumWidth(76)
@@ -609,6 +615,71 @@ class SettingsFormMixin:
             self._on_browse_profile, "프로필 파일 찾아보기",
             ".prof 프로필 파일을 고릅니다(data/profiles 폴더 아래면 상대경로로 넣습니다).")
         return browse
+
+    def _make_adapter_file_browse_button(self) -> QPushButton:
+        """LoRA/제어 벡터 파일(.safetensors·.gguf)을 고르는 버튼."""
+        return self._make_browse_button(
+            self._on_browse_adapter_file, "LoRA/제어 벡터 파일 찾아보기",
+            "LoRA 어댑터(.safetensors)나 제어 벡터(.gguf) 파일을 고릅니다.\n"
+            "PEFT LoRA는 adapter_model.safetensors 파일을 고르거나, 옆의 폴더 버튼으로 폴더를 고르세요.")
+
+    def _make_adapter_folder_browse_button(self) -> QPushButton:
+        """PEFT LoRA 폴더를 고르는 버튼."""
+        browse = self._make_browse_button(
+            self._on_browse_adapter_folder, "LoRA/제어 벡터 폴더 찾아보기",
+            "PEFT LoRA가 들어 있는 폴더를 고릅니다"
+            "(adapter_config.json과 adapter_model.safetensors가 함께 있는 폴더).")
+        browse.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DirOpenIcon))
+        return browse
+
+    def _adapter_dialog_start(self) -> str:
+        """어댑터 선택 대화상자가 처음 열릴 폴더를 정한다."""
+        text = ""
+        w = self.inputs.get(ADAPTER_PATH) if getattr(self, "inputs", None) else None
+        if isinstance(w, QLineEdit):
+            text = w.text().strip()
+        base = Path(getattr(self, "path", "") or config_io.DEFAULT_CONFIG).parent
+        if text:
+            p = Path(text)
+            if not p.is_absolute():
+                p = base / p
+            if p.is_dir():
+                return str(p)
+            if p.is_file():
+                return str(p.parent)
+        adapters_dir = base / "adapters"
+        if adapters_dir.is_dir():
+            return str(adapters_dir)
+        return str(base) if base.is_dir() else str(config_io.BASALT_ROOT)
+
+    def _adapter_path_to_text(self, path: str) -> str:
+        """설정 파일 폴더 기준 상대경로로 바꾼다(폴더 밖이면 절대경로)."""
+        p = Path(path)
+        base = Path(getattr(self, "path", "") or config_io.DEFAULT_CONFIG).parent
+        try:
+            rel = p.resolve().relative_to(base.resolve())
+            return rel.as_posix()
+        except (ValueError, OSError):
+            return str(p)
+
+    def _set_adapter_text(self, text: str, message: str):
+        w = self.inputs.get(ADAPTER_PATH)
+        if isinstance(w, QLineEdit):
+            w.setText(text)
+        self.statusBar().showMessage(f"{message}: {text}", 3000)
+
+    def _on_browse_adapter_file(self):
+        path, _fltr = QFileDialog.getOpenFileName(
+            self, "LoRA/제어 벡터 파일 선택", self._adapter_dialog_start(),
+            "LoRA·제어 벡터 (*.safetensors *.gguf);;모든 파일 (*.*)")
+        if path:
+            self._set_adapter_text(self._adapter_path_to_text(path), "LoRA/제어 벡터 파일")
+
+    def _on_browse_adapter_folder(self):
+        path = QFileDialog.getExistingDirectory(
+            self, "LoRA/제어 벡터 폴더 선택", self._adapter_dialog_start())
+        if path:
+            self._set_adapter_text(self._adapter_path_to_text(path), "LoRA/제어 벡터 폴더")
 
     def _sync_model_combo(self, packs):
         """models 폴더의 팩 목록을 드롭다운에 반영한다.

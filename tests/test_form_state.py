@@ -150,6 +150,21 @@ class MissingFieldStateTest(unittest.TestCase):
         w.setText("")
         self.assertNotIn("adapter", form._gather()["models"][0])
 
+    def test_adapter_path_to_text_relative_to_config_dir(self):
+        # 파일·폴더 선택 버튼은 설정 파일 폴더 기준 상대경로로 넣는다.
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            form = _Form(self._min_cfg())
+            form.path = str(base / "basalt_config.json")
+            target = base / "adapters" / "my-lora"
+            target.mkdir(parents=True)
+            self.assertEqual(form._adapter_path_to_text(str(target)),
+                             "adapters/my-lora")
+            outside = Path(tmp).parent / "other-lora"
+            self.assertEqual(form._adapter_path_to_text(str(outside)),
+                             str(outside))
+
     def test_kv_resident_roundtrips_host_auto_and_clears(self):
         # 0.12.0: host/auto 문자열과 숫자 셀 수를 모두 저장하고, 비우면 항목을 지운다.
         cfg = self._min_cfg()
