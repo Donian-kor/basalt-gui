@@ -230,50 +230,61 @@ class SettingsFormMixin:
         server_col = QVBoxLayout(server_box)
         server_col.setContentsMargins(10, 4, 10, 8)
         server_col.setSpacing(8)
-        # 서버 필드는 그리드로 정렬한다: 라벨 폭·입력 높이를 통일해 줄마다 흔들리지 않게.
+        # 서버 필드는 2열(라벨+입력) × 2묶음 그리드로 정리한다.
+        # 라벨 폭과 입력 높이를 통일하고, 입력칸은 남는 폭을 똑같이 나눠 쓴다.
         server_grid = QGridLayout()
         server_grid.setContentsMargins(0, 0, 0, 0)
-        server_grid.setHorizontalSpacing(8)
+        server_grid.setHorizontalSpacing(10)
         server_grid.setVerticalSpacing(6)
-        _server_pos = {
-            ("server", "host"): (0, 0), ("server", "port"): (0, 1),
-            ("server", "web-host"): (0, 2), ("server", "web-port"): (0, 3),
-            ("server", "max-loaded-models"): (1, 0), ("server", "max-queue"): (1, 1),
-            ("server", "queue-timeout"): (1, 2), ("server", "health-loading"): (1, 3),
-            ("server", "totals-file"): (2, 0), ("server", "open"): (2, 1),
-            ("server", "pool-spread"): (2, 2), ("server", "listen-fd"): (2, 3),
-            ("server", "log-colors"): (3, 0),
-        }
-        _server_widths = {
-            ("server", "host"): 110, ("server", "port"): 70,
-            ("server", "web-host"): 90, ("server", "web-port"): 60,
-            ("server", "max-loaded-models"): 50, ("server", "max-queue"): 60,
-            ("server", "queue-timeout"): 60, ("server", "health-loading"): 50,
-            ("server", "totals-file"): 120,
-        }
-        for f in FIELDS:
-            if f.path[:1] != ("server",):
-                continue
-            row, col = _server_pos.get(f.path, (2, 3))
+        _server_rows = [
+            (("server", "host"), ("server", "port")),
+            (("server", "web-host"), ("server", "web-port")),
+            (("server", "max-loaded-models"), ("server", "max-queue")),
+            (("server", "queue-timeout"), ("server", "health-loading")),
+            (("server", "log-colors"), ("server", "listen-fd")),
+        ]
+        _server_pos = {}
+        for _row, (_left, _right) in enumerate(_server_rows):
+            _server_pos[_left] = (_row, 0)
+            _server_pos[_right] = (_row, 1)
+        _server_pos[("server", "totals-file")] = (len(_server_rows), 0)
+        _checks_row = len(_server_rows) + 1
+        _server_pos[("server", "open")] = (_checks_row, 0)
+        _server_pos[("server", "pool-spread")] = (_checks_row, 1)
+        _server_field_order = {f.path: i for i, f in enumerate(FIELDS)}
+        for f in sorted(
+                (x for x in FIELDS if x.path[:1] == ("server",)),
+                key=lambda x: (_server_pos.get(x.path, (99, 0)),
+                               _server_field_order[x.path])):
+            row, slot = _server_pos.get(f.path, (99, 0))
             w = self._make_input(f)
             w.setToolTip(_field_tooltip(f))
             self._watch_field_changes(w, f.path)
             self.inputs[f.path] = w
+            base = slot * 2
             if f.kind == "check":
+                # 체크박스는 입력칸과 같은 시작 위치(슬롯 왼쪽)에 맞춘다.
                 w.setText(f.label)
-                server_grid.addWidget(w, row, col * 2, 1, 2)
+                server_grid.addWidget(w, row, base + 1)
                 continue
             label = QLabel(f.label)
             label.setProperty("fieldLabel", "true")
-            label.setFixedWidth(80)
+            label.setFixedWidth(82)
             label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             label.setToolTip(_field_tooltip(f))
             self._field_labels[f.path] = label
-            # 입력 높이를 고정해 라인에디트와 스핀박스가 같은 줄에 나란히 서게 한다.
-            w.setFixedSize(_server_widths.get(f.path, 90), 30)
-            server_grid.addWidget(label, row, col * 2)
-            server_grid.addWidget(w, row, col * 2 + 1)
-        server_grid.setColumnStretch(8, 1)  # 남는 폭은 오른쪽 빈 열로 보낸다
+            # 입력 높이를 고정해 라인에디트·콤보·스핀박스가 같은 줄에 나란히 서게 한다.
+            w.setFixedHeight(30)
+            w.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            if f.path == ("server", "totals-file"):
+                # 누계 경로는 두 입력칸 폭을 합쳐 쓴다.
+                server_grid.addWidget(label, row, 0)
+                server_grid.addWidget(w, row, 1, 1, 3)
+            else:
+                server_grid.addWidget(label, row, base)
+                server_grid.addWidget(w, row, base + 1)
+        server_grid.setColumnStretch(1, 1)
+        server_grid.setColumnStretch(3, 1)
         server_col.addLayout(server_grid)
 
         action_row = QHBoxLayout()
