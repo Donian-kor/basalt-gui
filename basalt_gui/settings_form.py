@@ -629,8 +629,12 @@ class SettingsFormMixin:
         file_action.triggered.connect(self._on_browse_adapter_file)
         folder_action = menu.addAction("폴더 선택...")
         folder_action.triggered.connect(self._on_browse_adapter_folder)
-        browse.setMenu(menu)
+        # setMenu 대신 클릭 때 띄운다: 22px 버튼에 메뉴 화살표가 붙어 아이콘이 잘리는 것을 막는다.
+        browse.clicked.connect(lambda _checked=False: self._show_adapter_browse_menu(browse, menu))
         return browse
+
+    def _show_adapter_browse_menu(self, button: QPushButton, menu: QMenu):
+        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
 
     def _adapter_dialog_start(self) -> str:
         """어댑터 선택 대화상자가 처음 열릴 폴더를 정한다."""
