@@ -139,6 +139,36 @@ class Fields012Test(unittest.TestCase):
             self.assertIn(opt, f.opts)
 
 
+class SettingsTabsTest(unittest.TestCase):
+    """설정 화면 재분류: 모든 항목이 목적별 탭에 한 번씩만 들어가야 한다."""
+
+    def test_every_field_is_classified_once(self):
+        mapped = [p for _, _, groups in fields.SETTINGS_TABS
+                  for _, _, paths in groups for p in paths]
+        all_fields = [f.path for f in fields.FIELDS]
+        self.assertEqual(sorted(mapped), sorted(all_fields))
+        self.assertEqual(len(mapped), len(set(mapped)))
+
+    def test_basic_tab_is_first_and_has_core_fields(self):
+        title, _hint, groups = fields.SETTINGS_TABS[0]
+        self.assertEqual(title, "기본")
+        paths = [p for _, _, ps in groups for p in ps]
+        self.assertIn(("models", 0, "model"), paths)
+        self.assertIn(("models", 0, "adapter"), paths)
+        self.assertIn(("models", 0, "max-context"), paths)
+
+    def test_every_tab_and_card_has_title_and_hint(self):
+        titles = [tab[0] for tab in fields.SETTINGS_TABS]
+        self.assertEqual(titles, ["기본", "메모리·속도", "답변 품질", "서버·고급"])
+        for title, hint, groups in fields.SETTINGS_TABS:
+            self.assertTrue(title.strip())
+            self.assertTrue(hint.strip())
+            for group_title, group_hint, paths in groups:
+                self.assertTrue(group_title.strip())
+                self.assertTrue(group_hint.strip())
+                self.assertTrue(paths)
+
+
 class SlotState09Test(unittest.TestCase):
     def test_preempted_is_translated(self):
         # 0.9.0 배치 스케줄러의 선점 상태가 영문 원문 대신 한글로 나와야 한다.

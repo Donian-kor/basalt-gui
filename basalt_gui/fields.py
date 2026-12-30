@@ -76,7 +76,7 @@ FIELDS: list[Field] = [
           "카드별 상대 비율입니다(gpu 순서대로 양수, 예: '1,1' 또는 '2,1').\n"
           "비워 두면 엔진이 여유 VRAM에 맞춰 나눕니다.", None),
     # ---- 모델: 메모리·컨텍스트 ----
-    Field(("models", 0, "kv"), "KV 저장", "combo",
+    Field(("models", 0, "kv"), "대화 기억 저장", "combo",
           "KV(대화 기억)를 어떻게 저장할지.\n"
           "int8 = 8bit. Qwen4에서 공식 권장이며 메모리와 속도 균형이 좋습니다.\n"
           "fp16 = 최고 품질이지만 메모리가 큽니다.\n"
@@ -84,12 +84,12 @@ FIELDS: list[Field] = [
           "4bit 계열은 --kv-resident 옵션과 병행할 수 없는 조합이 있습니다.\n"
           "0.8.0부터 q4_0은 Qwen4·Flash-Next에서 제거됐으므로 nvfp4를 쓰세요.",
           "nvfp4", ("fp16", "int8", "nvfp4", "k8v4", "k8v5")),
-    Field(("models", 0, "max-context"), "컨텍스트", "int",
+    Field(("models", 0, "max-context"), "대화 기억 길이", "int",
           "한 대화가 기억할 수 있는 최대 토큰 수. 모델이 지원하는 최대값 이하로 설정합니다.\n"
           "키울수록 KV 메모리가 늘고 전문가 캐시가 줄어 느려질 수 있습니다.\n"
           "프롬프트가 이 한도를 넘으면 요청이 거부될 수 있습니다.",
           122880, lo=1024, hi=1048576, step=1024),
-    Field(("models", 0, "max-running"), "동시 슬롯", "int",
+    Field(("models", 0, "max-running"), "동시 처리 수", "int",
           "동시에 처리할 요청 수. 1이면 한 요청에 카드 전체를 쓰고 나머지는 순서를 기다립니다.\n"
           "2 이상이면 슬롯마다 상태와 배치 공간을 나눠 시작 메모리가 늘어납니다.",
           1, lo=1, hi=64),
@@ -113,7 +113,7 @@ FIELDS: list[Field] = [
           "조건: kv=int8 또는 fp16 + kv-resident를 20480 이상 숫자로 직접 지정 + 대화 1개. 비우면 끔.\n"
           "디스크에서 블록을 읽으므로 컨텍스트가 kv-resident 안에 다 들 때 손실이 가장 작습니다. Qwen3.8-Flash-Next·Qwen4-35B-A3B 전용.", None),
     # ---- 모델: 예측·이미지 ----
-    Field(("models", 0, "drafter"), "드래프터", "combo",
+    Field(("models", 0, "drafter"), "빠른 예측 방식", "combo",
           "다음 토큰을 미리 예측하는 장치.\n"
           "mtp = 모델에 들어 있는 원본 예측 레이어입니다.\n"
           "dflash2 = 별도 블록 예측기입니다. 한 장에서는 기본값인 경우가 많습니다.\n"
@@ -121,14 +121,14 @@ FIELDS: list[Field] = [
           "0.9.0부터 레이어 분리(split)에서는 DFlash 2가 기본입니다(mtp를 쓰려면 drafter를 mtp로).\n"
           "어느 쪽이 빠른지 모델 팩 구성과 카드 수에 따라 다릅니다.",
           "mtp", ("mtp", "dflash2", "dmtp")),
-    Field(("models", 0, "spec"), "예측 창", "int",
+    Field(("models", 0, "spec"), "예측 토큰 수", "int",
           "한 번에 검증할 예측 토큰 수.\n"
           "0 또는 1이면 예측을 끄고 드래프터를 로드하지 않습니다(메모리 절약, 느려질 수 있음).\n"
           "2 이상이면 예측+검증을 켭니다. 모델별 기본값이 다릅니다(예: Mistral 5 Nano MTP 기본 4, MTP 드래프터 기본 8).\n"
           "0.11.0부터 Qwen4-35B-A3B는 한 카드·슬롯 1에서 반복 시리즈를 최대 32행까지 검증하고(--spec 32), "
           "Muse Glimmer 1.5는 시리즈 64행까지입니다. 시작 로그에는 spec= 대신 verify-window=로 표시됩니다(0.9.0).",
           8, lo=0, hi=64),
-    Field(("models", 0, "suffix-draft"), "프롬프트 룩업", "int",
+    Field(("models", 0, "suffix-draft"), "반복 구절 재사용", "int",
           "프롬프트 룩업(prompt lookup): 문맥 끝에서 N+ 토큰이 이전에 같은 순서로 반복되면 "
           "그 뒤에 이어질 토큰으로 검증 창을 채워 초안을 만듭니다.\n"
           "0 = 끔(MTP 드래프터만 사용). 기본값 3.\n"
@@ -137,17 +137,17 @@ FIELDS: list[Field] = [
           "인덱스가 호스트 RAM을 씁니다: 262,144토큰 슬롯당 약 64MiB.\n"
           "Qwen4 계열·DeepSeek·Qwen3.8-27B 등 여러 모델에서 지원됩니다(0.12.0부터 Mistral 5 Nano·Muse Glimmer 1.5·GLM은 미지원).",
           3, lo=0, hi=32768),
-    Field(("models", 0, "fit-max-tokens"), "생성분 맞춤", "check",
+    Field(("models", 0, "fit-max-tokens"), "컨텍스트 넘침 방지", "check",
           "프롬프트+생성이 컨텍스트를 넘지 않도록 max_tokens를 맞춥니다.\n"
           "꺼두면 한도 초과 요청이 오류가 날 수 있습니다.", True),
-    Field(("models", 0, "vision"), "이미지", "combo",
+    Field(("models", 0, "vision"), "이미지 입력", "combo",
           "off = 이미지 입력 끔. 이미지가 들어간 요청은 오류가 납니다.\n"
           "dynamic = 엔진 내부 GPU 인코딩, cpu = 별도 프로세스(느림), 숫자 = 해당 GPU 사이드카.\n"
           "이미지를 쓸 일이 있으면 off가 아닌 값을 고르세요.\n"
           "Mistral 5 Nano는 dynamic만 허용합니다(cpu·GPU 번호는 거부, 이미지 요청에 vision이 없으면 400).",
           "off", ("off", "dynamic", "cpu", "0", "1")),
     # ---- 모델: 샘플링 (요청이 지정하지 않았을 때의 기본값) ----
-    Field(("models", 0, "temperature"), "온도", "float",
+    Field(("models", 0, "temperature"), "창의성(온도)", "float",
           "샘플링 온도. 0이면 greedy라 항상 같은 답을 내는 쪽에 가깝고, 높을수록 무작위성이 커집니다.\n"
           "설정에 없으면 모델 파일의 기본값을 씁니다.", None, lo=0, hi=2, step=0.05),
     Field(("models", 0, "top-p"), "top-p", "float",
@@ -171,42 +171,42 @@ FIELDS: list[Field] = [
           "이미 나온 토큰을 곱셈 방식으로 억제합니다. 1.0이면 끄기입니다.\n"
           "0보다 커야 합니다. 너무 크면 코드·표처럼 정상적인 반복까지 깨질 수 있습니다.\n"
           "presence-penalty와 별개입니다.", None, lo=0, hi=2, step=0.05),
-    Field(("models", 0, "penalty-last-n"), "패널티 범위", "int",
+    Field(("models", 0, "penalty-last-n"), "패널티 적용 범위", "int",
           "패널티가 되돌아볼 최근 토큰 수입니다(0~4096, 기본 64).", None, lo=0, hi=4096),
     Field(SEED_PATH, "시드", "line",
           "난수 시드. 같은 시드·같은 요청이면 같은 답이 나옵니다.\n"
           "비우면 요청 기본값(랜덤)을 씁니다. 0은 '0번 시드'라는 고정 값이며 랜덤이 아닙니다.\n"
           "저장할 때 비어 있으면 설정 파일에서 seed 항목을 지웁니다.", None),
     # ---- 모델: 추론(생각) ----
-    Field(("models", 0, "reasoning-budget-tokens"), "추론 예산", "int",
+    Field(("models", 0, "reasoning-budget-tokens"), "생각 토큰 한도", "int",
           "답변 전 생각(추론) 토큰 상한. 0 = 고정 제한 없음.\n"
           "제한이 없으면 answer-room(auto, 기본값)이 답변 공간을 자동 확보하며 thinking을 동적으로 제한합니다.\n"
           "요청이 개별 예산을 지정하면 그쪽이 우선합니다.",
           0, lo=0, hi=1048576, step=256),
-    Field(("models", 0, "reasoning-effort"), "추론 강도", "line",
+    Field(("models", 0, "reasoning-effort"), "생각 강도", "line",
           "요청이 추론 강도를 지정하지 않았을 때의 기본값입니다(모델별 값: low/medium/high/xhigh 등).\n"
           "0.10.0부터 Qwen4는 /v1/models에서 xhigh가 최상위로 표시됩니다(max 요청도 계속 허용).\n"
           "비우면 모델 기본값을 씁니다.", None),
     Field(("models", 0, "answer-room"), "답변 공간", "line",
           "생각을 닫고 답변을 쓸 몫으로 남기는 출력 토큰입니다. auto = 자동, 숫자 = 고정(0 = 없음).\n"
           "auto(기본값)는 thinking을 동적으로 제한해 답변 공간을 확보합니다.", "auto"),
-    Field(("models", 0, "thinking-max-codeblocks"), "생각 블록", "int",
+    Field(("models", 0, "thinking-max-codeblocks"), "생각 코드블록 수", "int",
           "답변 전 생각(추론) 구간에서 완성된 코드블록(```) 개수 상한.\n"
           "이 개수에 도달하면 생각을 닫고 답변으로 넘어갑니다. 0 = 끄기.\n"
           "코드 초안을 반복해 쓰는 무한 루프를 막는 안전장치입니다. 공식 예시는 6~8개입니다.",
           None, lo=0, hi=1048576),
-    Field(("models", 0, "thinking-loop-tokens"), "생각 루프", "int",
+    Field(("models", 0, "thinking-loop-tokens"), "생각 반복 한도", "int",
           "생각 중 같은 토큰이 이 횟수만큼 연속 나오면 생성을 끝냅니다. 0 = 끄기.", None, lo=0, hi=1024),
     # ---- 모델: 런타임(유휴·이미지 캐시·문법) ----
-    Field(("models", 0, "idle-unload"), "유휴 언로드", "int",
+    Field(("models", 0, "idle-unload"), "유휴 시 내리기(초)", "int",
           "이 시간(초) 동안 요청이 없으면 모델을 내려 VRAM을 다른 프로그램에 돌려줍니다.\n"
           "0 = 끄기. 다음 요청은 다시 로드해야 합니다.", None, lo=0, hi=86400, step=60),
-    Field(("models", 0, "idle-sleep"), "유휴 절전", "int",
+    Field(("models", 0, "idle-sleep"), "유휴 절전(초)", "int",
           "이 시간(초) 동안 요청이 없으면 VRAM을 비우고 RAM은 유지합니다(잠들기).\n"
           "다음 요청은 몇 초 안에 깨어납니다. Linux 전용. 0 = 끄기.", None, lo=0, hi=86400, step=60),
     Field(("models", 0, "media-cache"), "이미지 캐시", "check",
           "vision=dynamic일 때, 전에 본 이미지를 다시 인코딩하지 않고 보관된 임베딩으로 보냅니다.", False),
-    Field(("models", 0, "vision-cache-mib"), "미디어 캐시 크기", "int",
+    Field(("models", 0, "vision-cache-mib"), "미디어 캐시(MiB)", "int",
           "0.11.0 신설. 인코딩한 이미지·비디오 임베딩을 서버가 RAM에 보관하는 MiB(비전 인코더별, 엔진 기본 1024).\n"
           "0 = 사용 후 바로 폐기. 긴 영상을 다시 쓰려면 임베딩 합계보다 크게 잡습니다.\n"
           "media-cache(이미지 캐시)가 켜지면 검증된 바이트도 이 RAM에 더해집니다. "
@@ -214,22 +214,22 @@ FIELDS: list[Field] = [
     Field(("models", 0, "grammar"), "문법 강제", "check",
           "도구 호출·JSON 형식을 엔진 안에서 스키마에 맞게 강제합니다.\n"
           "끄면 지원하지 않는 JSON 형식 요청은 400으로 거부됩니다.", False),
-    Field(("models", 0, "terse"), "terse 블록", "check",
+    Field(("models", 0, "terse"), "간결 블록(terse)", "check",
           "0.12.0 신설. 요청이 chat_template_kwargs.terse를 지정하지 않았을 때 "
           "프롬프트에 Qwen Sharp terse 블록을 자동으로 덧붙입니다.\n"
           "요청이 직접 terse 값을 주면 그쪽이 우선합니다. Qwen4 전용, 기본 꺼짐.", False),
     # ---- 엔진: 메모리 ----
-    Field(("engine", "vram-reserve-mib"), "VRAM 예비", "int",
+    Field(("engine", "vram-reserve-mib"), "VRAM 예비(MiB)", "int",
           "그래프·임시 버퍼·헤드용으로 메인 카드에 남겨둘 VRAM입니다.\n"
           "Windows에서는 256MiB 미만으로 설정하면 엔진이 256MiB로 올립니다.\n"
           "너무 크게 잡으면 전문가 캐시에 쓸 공간이 줄어듭니다.",
           1024, lo=0, hi=4096, step=256),
-    Field(("engine", "ram-reserve-mib"), "RAM 가드", "int",
+    Field(("engine", "ram-reserve-mib"), "RAM 여유(MiB)", "int",
           "시스템 전체가 쓸 수 있도록 남겨둘 여유 RAM입니다(공식 기본값 2048).\n"
           "여유 RAM이 이보다 낮아지면 요청이 최대 30초 대기하고, 심각하면 실패합니다.\n"
           "0이면 이 가드를 끕니다.",
           4096, lo=0, hi=32768, step=256),
-    Field(("engine", "resident-budget-gib"), "RAM 예산", "int",
+    Field(("engine", "resident-budget-gib"), "RAM 예산(GiB)", "int",
           "RAM에 고정해 둘 전문가(GPU 캐시에 못 담은 전문가)의 상한입니다. 뜨거운 전문가부터 채웁니다.\n"
           "엔진 자동값은 이 키를 설정 파일에 넣지 않을 때 쓰입니다.\n"
           "너무 크게 잡으면 RAM 부족으로 시작이 거절되거나 경고가 날 수 있습니다.",
@@ -239,12 +239,12 @@ FIELDS: list[Field] = [
           "숫자를 넣으면 그 개수를 정확히 씁니다(부족하면 시작이 거부됩니다 — 이 모델은 토큰 1개 처리에 320개 필요).\n"
           "VRAM을 아끼려면 320(가장 느림)~640처럼 작게 잡으세요. 줄인 만큼 남는 VRAM은 KV(컨텍스트)에 돌아갑니다.\n"
           "대신 전문가를 RAM·SSD에서 매 토큰 읽으므로 디코딩이 느려집니다.", None),
-    Field(("engine", "checkpoint-pool-mib"), "체크포인트", "int",
+    Field(("engine", "checkpoint-pool-mib"), "체크포인트(MiB)", "int",
           "모든 슬롯의 체크포인트가 공유하는 고정 RAM 풀입니다(공식 기본값 4096MiB).\n"
           "풀을 넘기면 오래된 체크포인트부터 사라집니다.\n"
           "너무 작게 잡으면 시작이 멈출 수 있습니다.",
           2048, lo=128, hi=16384, step=256),
-    Field(PEER_RESERVE_PATH, "peer 예비", "line",
+    Field(PEER_RESERVE_PATH, "보조 GPU 예비", "line",
           "0.9.0부터: 각 peer 카드가 전문가·프롬프트 버퍼 뒤에 남겨 둘 VRAM입니다.\n"
           "숫자 하나면 모든 peer에 같은 값, '1024, 2048'처럼 쉼표로 쓰면 gpu 순서대로 카드별 값입니다.\n"
           "화면을 띄우는 카드를 peer로 쓸 때 더 크게 잡습니다. 비우면 기본값입니다.", None),
@@ -254,27 +254,27 @@ FIELDS: list[Field] = [
           "카드 밖 전문가를 mmap으로 받침).\n"
           "재시작 후 첫 라운드는 페이지를 불러오느라 느리므로 벤치마크에서 빼세요.", False),
     # ---- 엔진: 프로필 ----
-    Field(PROFILE_PATH, "프로필 경로", "line",
+    Field(PROFILE_PATH, "프로필 파일", "line",
           "학습된 전문가 배치(어떤 전문가를 VRAM에 올릴지)를 저장할 경로입니다.\n"
           "다음 시작 때 이 배치를 참고해 더 빨리 올릴 수 있습니다.\n"
           "0.12.0부터 DeepSeek 4.1도 지원하며, DeepSeek에서는 명시적 expert-profile이 저장 파일보다 우선합니다.\n"
           "data/profiles 폴더의 .prof 파일 중에서 고릅니다. 폴더 밖 파일은 찾아보기로 고를 수 있습니다.", None),
-    Field(("engine", "expert-profile-save-every"), "프로필(분)", "int",
+    Field(("engine", "expert-profile-save-every"), "프로필 저장(분)", "int",
           "0.9.0부터: 학습된 전문가 배치를 요청 사이에 이 간격(분)으로 저장합니다(공식 기본값 10분).\n"
           "저장은 마지막 요청이 끝난 뒤에 합니다. 0이면 종료할 때만 저장합니다.",
           10, lo=0, hi=1440),
     # ---- 엔진: 연산·I/O ----
-    Field(("engine", "prefill-cpu-share"), "프리필 CPU", "float",
+    Field(("engine", "prefill-cpu-share"), "프롬프트 CPU 비율", "float",
           "프롬프트를 읽는 동안 CPU가 전문가를 계산하게 하는 비율입니다(0~1, 공식 기본값 0.6).\n"
           "지원 모델에서만 쓰입니다.", 0.50, lo=0, hi=1, step=0.05),
-    Field(("engine", "pool-workers"), "CPU 풀 워커", "int",
+    Field(("engine", "pool-workers"), "CPU 작업 수", "int",
           "CPU에서 전문가를 계산할 워커 수입니다.\n"
           "너무 많으면 메모리 대역폭을 나눠 써서 오히려 느려질 수 있습니다.\n"
           "0.12.0부터 엔진 자동값은 하이브리드 CPU에서 P-코어·E-코어, SMT CPU에서 물리 코어·논리 코어를 "
           "첫 디코드 구간에서 비교해 더 빠른 수를 씁니다.\n"
           "엔진 자동값은 이 키를 설정 파일에 넣지 않을 때 쓰입니다.",
           4, lo=1, hi=16),
-    Field(("engine", "pool-affinity"), "풀 코어 선택", "combo",
+    Field(("engine", "pool-affinity"), "CPU 코어 선택", "combo",
           "0.12.0부터 명시적으로 고를 수 있는 자동 풀 크기 기준입니다(기본 auto).\n"
           "auto = P-코어와 E-코어 모두(고정 안 함), p-cores = 성능 코어만 사용하도록 제한, "
           "all = 물리 코어 전체.\n"
@@ -285,12 +285,12 @@ FIELDS: list[Field] = [
           "direct = SSD에서 직접 읽습니다(기본). ram = 시작 때 RAM에 올려 둡니다.\n"
           "회전식 디스크에서는 ram을 권장합니다.",
           "direct", ("direct", "ram")),
-    Field(("engine", "stall-seconds"), "응답 제한", "int",
+    Field(("engine", "stall-seconds"), "무응답 제한(초)", "int",
           "엔진이 이 시간 동안 토큰·프롬프트 청크·검증 윈도우 반응이 없으면 멈춘 것으로 보고 종료합니다(기본 60초).\n"
           "SSD에서 전문가를 읽는 긴 프롬프트는 더 길게 잡을 수 있습니다.",
           300, lo=30, hi=3600),
     # ---- 엔진: 대화·다중 카드 ----
-    Field(("engine", "conversation-idle-seconds"), "대화 만료", "int",
+    Field(("engine", "conversation-idle-seconds"), "대화 유지(초)", "int",
           "0.9.0부터: 이 시간(초) 동안 새 턴이 없는 대화를 VRAM에서 내립니다(기본 0 = 내리지 않음).\n"
           "RAM이나 디스크 캐시가 받아 주면 그쪽으로 옮기고, 아니면 버립니다. KV와 전문가 캐시 공간이 돌아옵니다.\n"
           "버려진 대화가 메모리를 붙잡는 것을 막고, 다음 요청은 다시 프롬프트를 읽습니다.",
@@ -304,7 +304,7 @@ FIELDS: list[Field] = [
           "auto(기본) = RAM 계층이 이미지를 못 담거나 받아들이지 못할 때 세션에서 바로 기록하고, 그 외엔 전체를 RAM에 올린 뒤 기록.\n"
           "stream = 가능한 곳마다 세션에서 스트리밍으로 기록. image = 기존 방식(항상 전체를 RAM에 먼저 올림).",
           None, ("auto", "stream", "image")),
-    Field(("engine", "late-edit-checkpoint"), "수정 체크포인트", "check",
+    Field(("engine", "late-edit-checkpoint"), "수정용 체크포인트", "check",
           "0.12.0 신설. 긴 글을 읽은 뒤 끝부분을 고칠 때를 위해 한 단계 이전 경계를 저장합니다.\n"
           "조건: 슬롯 1개 + 여유 체크포인트 1개 + RAM/디스크 대화 계층 사용 안 함.\n"
           "Mistral 5 Nano는 prompt-cache-root 1~256의 완료된 프롬프트 패스, "
@@ -313,7 +313,7 @@ FIELDS: list[Field] = [
           "0.9.0부터: peer(보조 카드) 모드에서 보조 카드가 프롬프트 레이어를 맡지 않게 합니다.\n"
           "긴 프롬프트를 메인 카드만 읽는 대신, 보조 카드는 전문가 행 계산은 계속합니다.\n"
           "peer를 쓰지 않으면 영향이 없습니다.", False),
-    Field(("engine", "draft-vocab"), "드래프터 어휘", "line",
+    Field(("engine", "draft-vocab"), "예측기 어휘", "line",
           "0.9.0부터: 드래프터 머리가 점수를 매길 토큰 목록입니다.\n"
           "none = 전체 어휘. Inkling 2 Mini·Mistral 5 Nano는 id 텍스트 목록을, Qwen4-35B-A3B는 int32 id 목록(변환기 --draft-vocab 형식)을 받습니다.\n"
           "팩에 맞는 어휘가 아니면 시작이 거부될 수 있습니다. 비우면 기본값입니다.", None),
@@ -348,7 +348,7 @@ FIELDS: list[Field] = [
     Field(("server", "max-queue"), "대기 상한", "int",
           "0.8.0부터: 모델 차례를 기다리는 요청의 상한. 0 = 제한 없음(기본).\n"
           "상한을 넘긴 요청은 바로 429로 거부됩니다.", 0, lo=0, hi=100000),
-    Field(("server", "queue-timeout"), "대기(초)", "float",
+    Field(("server", "queue-timeout"), "대기 시간(초)", "float",
           "0.8.0부터: 요청이 모델 차례를 기다릴 수 있는 최대 시간(초). 0 = 제한 없음(기본).\n"
           "시간을 넘긴 요청은 503으로 거부됩니다.", 0.0, lo=0, hi=86400, step=1, decimals=1),
     Field(("server", "pool-spread"), "풀 부하 분산", "check",
@@ -358,7 +358,7 @@ FIELDS: list[Field] = [
     Field(("server", "health-loading"), "로딩 응답", "line",
           "모델을 로드하는 동안 /health가 무엇을 답할지: 200(기본) 또는 503.\n"
           "앞단 프록시가 200을 '준비됨'으로 받아들이면 503을 권장합니다. 비우면 기본값입니다.", None),
-    Field(("server", "totals-file"), "누계", "line",
+    Field(("server", "totals-file"), "누계 파일", "line",
           "재시작해도 요청·토큰 누계를 유지할 파일 경로입니다.\n"
           "none 또는 off = 유지하지 않음. 비우면 엔진 기본값을 씁니다.", None),
 ]
@@ -367,6 +367,93 @@ SECTIONS = [
     ("모델", ("models", 0)),
     ("엔진", ("engine",)),
     ("서버", ("server",)),
+]
+
+# 설정 화면 재분류: 설정 파일 구조(모델·엔진·서버) 대신 사용 목적 기준으로 묶는다.
+# 각 항목은 (탭 이름, 탭 설명, [(카드 제목, 카드 설명, [필드 경로...]), ...]) 순서다.
+SETTINGS_TABS = [
+    ("기본", "처음에는 여기만 보면 됩니다. 나머지 항목은 기본값으로 충분합니다.", [
+        ("1. 모델 고르기", "사용할 Basalt 모델과 LoRA(말투 수정 파일)를 고릅니다.", [
+            MODEL_PATH, ADAPTER_PATH,
+        ]),
+        ("2. 이 컴퓨터에 맞추기", "그래픽카드와 대화 기억 용량을 정합니다. 잘 모르면 그대로 두세요.", [
+            ("models", 0, "gpu"), ("models", 0, "gpu-mode"),
+            ("models", 0, "max-context"), ("models", 0, "kv"),
+            ("models", 0, "max-running"),
+        ]),
+        ("3. 답변 속도", "빠른 예측 기능입니다. 기본값으로도 충분합니다.", [
+            ("models", 0, "drafter"), ("models", 0, "spec"),
+            ("models", 0, "suffix-draft"), ("models", 0, "fit-max-tokens"),
+            ("models", 0, "vision"),
+        ]),
+    ]),
+    ("메모리·속도", "느리거나 메모리가 부족할 때 하나씩 바꿔 보세요.", [
+        ("VRAM·RAM", "그래픽카드와 램을 얼마나 쓸지 정합니다.", [
+            ("models", 0, "gpu-share"),
+            ("engine", "vram-reserve-mib"), ("engine", "ram-reserve-mib"),
+            ("engine", "resident-budget-gib"), ("engine", "expert-cache"),
+            ("engine", "checkpoint-pool-mib"), ("engine", "peer-reserve-mib"),
+        ]),
+        ("대화 기억 저장(KV)", "대화 내용을 기억하는 공간을 VRAM 밖으로 옮길 때 씁니다.", [
+            ("models", 0, "kv-pool"), ("models", 0, "kv-resident"),
+            ("models", 0, "kv-disk"),
+        ]),
+        ("대화 캐시·절전", "한동안 안 쓰는 대화를 정리해 메모리를 돌려줍니다.", [
+            ("engine", "conversation-idle-seconds"),
+            ("engine", "conversation-cache-page-lock"),
+            ("engine", "conversation-cache-park-mode"),
+            ("models", 0, "idle-unload"), ("models", 0, "idle-sleep"),
+            ("models", 0, "media-cache"), ("models", 0, "vision-cache-mib"),
+        ]),
+        ("전문가 프로필", "자주 쓰는 전문가 배치를 저장해 다음 시작을 빠르게 합니다.", [
+            PROFILE_PATH, ("engine", "expert-profile-save-every"),
+        ]),
+        ("CPU·입출력", "CPU와 SSD가 전문가 계산을 돕는 방식을 정합니다.", [
+            ("engine", "prefill-cpu-share"), ("engine", "pool-workers"),
+            ("engine", "pool-affinity"), ("engine", "ple-io"),
+            ("engine", "stall-seconds"),
+        ]),
+        ("고급 엔진", "특수한 경우에만 바꾸는 항목입니다. 설명을 읽고 조심히 바꾸세요.", [
+            ("engine", "mmap-experts"), ("engine", "late-edit-checkpoint"),
+            ("engine", "no-prompt-split"), ("engine", "draft-vocab"),
+        ]),
+    ]),
+    ("답변 품질", "답변의 말투·창의성·생각하는 양을 조정합니다.", [
+        ("말투·다양성", "값이 클수록 답이 다양해지고, 작을수록 일정해집니다.", [
+            ("models", 0, "temperature"), ("models", 0, "top-p"),
+            ("models", 0, "top-k"), ("models", 0, "min-p"),
+            ("models", 0, "seed"),
+        ]),
+        ("반복 억제", "같은 말을 반복할 때 이를 줄이는 정도입니다.", [
+            ("models", 0, "presence-penalty"), ("models", 0, "frequency-penalty"),
+            ("models", 0, "repetition-penalty"), ("models", 0, "penalty-last-n"),
+        ]),
+        ("생각(추론)", "답하기 전에 얼마나 오래 생각할지 정합니다.", [
+            ("models", 0, "reasoning-budget-tokens"),
+            ("models", 0, "reasoning-effort"),
+            ("models", 0, "answer-room"),
+            ("models", 0, "thinking-max-codeblocks"),
+            ("models", 0, "thinking-loop-tokens"),
+        ]),
+        ("형식·도구", "JSON·도구 호출 형식을 엔진이 얼마나 엄격히 맞추는지 정합니다.", [
+            ("models", 0, "grammar"), ("models", 0, "terse"),
+        ]),
+    ]),
+    ("서버·고급", "서버 접속 정보와 거의 바꾸지 않는 항목입니다.", [
+        ("서버 연결", "이 컴퓨터에서 접속할 주소와 포트입니다. 기본값이면 그대로 두세요.", [
+            ("server", "host"), ("server", "port"),
+            ("server", "open"), ("server", "web-host"),
+            ("server", "web-port"), ("server", "log-colors"),
+        ]),
+        ("대기열·상태", "요청이 많을 때 줄 세우는 방법을 정합니다.", [
+            ("server", "max-loaded-models"), ("server", "max-queue"),
+            ("server", "queue-timeout"), ("server", "health-loading"),
+            ("server", "pool-spread"),
+        ]),
+        ("기타", "특수한 서버 환경에서만 쓰는 항목입니다.", [
+            LISTEN_FD_PATH, ("server", "totals-file"),
+        ]),
+    ]),
 ]
 
 

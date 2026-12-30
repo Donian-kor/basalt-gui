@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSpinBox,
     QStyle,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -48,7 +49,7 @@ from .adapter_dialog import (
 from .fields import (
     ADAPTER_PATH, EXPERT_CACHE_PATH, FIELDS, KV_DISK_PATH, KV_POOL_PATH,
     KV_RESIDENT_PATH, LISTEN_FD_PATH, MODEL_PATH,
-    PEER_RESERVE_PATH, PROFILE_PATH, SEED_PATH, SECTIONS, Field,
+    PEER_RESERVE_PATH, PROFILE_PATH, SEED_PATH, SETTINGS_TABS, Field,
     _field_tooltip,
 )
 from .ui_widgets import _set_button_icon
@@ -152,17 +153,13 @@ class SettingsFormMixin:
         banner_row.setContentsMargins(12, 5, 12, 5)
         if self._is_reference_machine():
             banner_text = (
-                f"체크(✓) 추천 버튼은 내 컴퓨터 사양({REFERENCE_SPEC_TEXT})에서 "
-                "측정한 벤치마크 추천값을 넣습니다. "
-                "저장 후 서버를 다시 시작해야 적용됩니다. "
-                "항목에 마우스를 올리면 설명을 볼 수 있어요.")
+                f"처음에는 [기본] 탭만 보면 됩니다. 오른쪽 추천 버튼은 이 컴퓨터 사양"
+                f"({REFERENCE_SPEC_TEXT})에서 측정한 추천값을 넣습니다. "
+                "항목 이름에 마우스를 올리면 쉬운 설명이 보이고, 저장 후 서버를 다시 시작해야 적용됩니다.")
         else:
             banner_text = (
-                "체크(✓) 추천 버튼은 공식 기본값과 안전한 값만 제공합니다. "
-                f"기준 사양({REFERENCE_SPEC_TEXT})에서 측정한 벤치마크 추천값은 "
-                "다른 컴퓨터에서 사용하지 않습니다. "
-                "저장 후 서버를 다시 시작해야 적용됩니다. "
-                "항목에 마우스를 올리면 설명을 볼 수 있어요.")
+                "처음에는 [기본] 탭만 보면 됩니다. 오른쪽 추천 버튼은 공식 기본값과 안전한 값만 넣습니다. "
+                "항목 이름에 마우스를 올리면 쉬운 설명이 보이고, 저장 후 서버를 다시 시작해야 적용됩니다.")
         banner = QLabel(banner_text)
         banner.setWordWrap(True)
         banner_row.addWidget(banner)
@@ -220,72 +217,7 @@ class SettingsFormMixin:
             self.preset_btns.append(btn)
         preset_row.addStretch(1)
         file_col.addLayout(preset_row)
-        # 설정 파일 박스와 서버 박스를 좌우로 나란히 둔다(각 박스 가로폭을 줄이고 세로 공간 확보).
-        top_row = QHBoxLayout()
-        top_row.setSpacing(8)
-        top_row.addWidget(file_box, 2)
-
-        # 서버 연결 정보(제어 버튼은 상단 헤더로 옮겼다).
-        server_box = QGroupBox("서버 연결")
-        server_col = QVBoxLayout(server_box)
-        server_col.setContentsMargins(10, 4, 10, 8)
-        server_col.setSpacing(8)
-        # 서버 필드는 2열(라벨+입력) × 2묶음 그리드로 정리한다.
-        # 라벨 폭과 입력 높이를 통일하고, 입력칸은 남는 폭을 똑같이 나눠 쓴다.
-        server_grid = QGridLayout()
-        server_grid.setContentsMargins(0, 0, 0, 0)
-        server_grid.setHorizontalSpacing(10)
-        server_grid.setVerticalSpacing(6)
-        _server_rows = [
-            (("server", "host"), ("server", "port")),
-            (("server", "web-host"), ("server", "web-port")),
-            (("server", "max-loaded-models"), ("server", "max-queue")),
-            (("server", "queue-timeout"), ("server", "health-loading")),
-            (("server", "log-colors"), ("server", "listen-fd")),
-        ]
-        _server_pos = {}
-        for _row, (_left, _right) in enumerate(_server_rows):
-            _server_pos[_left] = (_row, 0)
-            _server_pos[_right] = (_row, 1)
-        _server_pos[("server", "totals-file")] = (len(_server_rows), 0)
-        _checks_row = len(_server_rows) + 1
-        _server_pos[("server", "open")] = (_checks_row, 0)
-        _server_pos[("server", "pool-spread")] = (_checks_row, 1)
-        _server_field_order = {f.path: i for i, f in enumerate(FIELDS)}
-        for f in sorted(
-                (x for x in FIELDS if x.path[:1] == ("server",)),
-                key=lambda x: (_server_pos.get(x.path, (99, 0)),
-                               _server_field_order[x.path])):
-            row, slot = _server_pos.get(f.path, (99, 0))
-            w = self._make_input(f)
-            w.setToolTip(_field_tooltip(f))
-            self._watch_field_changes(w, f.path)
-            self.inputs[f.path] = w
-            base = slot * 2
-            if f.kind == "check":
-                # 체크박스는 입력칸과 같은 시작 위치(슬롯 왼쪽)에 맞춘다.
-                w.setText(f.label)
-                server_grid.addWidget(w, row, base + 1)
-                continue
-            label = QLabel(f.label)
-            label.setProperty("fieldLabel", "true")
-            label.setFixedWidth(82)
-            label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            label.setToolTip(_field_tooltip(f))
-            self._field_labels[f.path] = label
-            # 입력 높이를 고정해 라인에디트·콤보·스핀박스가 같은 줄에 나란히 서게 한다.
-            w.setFixedHeight(30)
-            w.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            if f.path == ("server", "totals-file"):
-                # 누계 경로는 두 입력칸 폭을 합쳐 쓴다.
-                server_grid.addWidget(label, row, 0)
-                server_grid.addWidget(w, row, 1, 1, 3)
-            else:
-                server_grid.addWidget(label, row, base)
-                server_grid.addWidget(w, row, base + 1)
-        server_grid.setColumnStretch(1, 1)
-        server_grid.setColumnStretch(3, 1)
-        server_col.addLayout(server_grid)
+        outer.addWidget(file_box)
 
         action_row = QHBoxLayout()
         action_row.setSpacing(8)
@@ -365,102 +297,27 @@ class SettingsFormMixin:
                     _btn.setFixedHeight(30)
         # 버튼 줄은 상단 헤더(서버 배지 쪽)에 붙인다.
         self._action_row = action_row
-        top_row.addWidget(server_box, 3)
-        outer.addLayout(top_row)
 
-        # 폼 섹션들(스크롤): 모델은 3열, 엔진은 2열로 빽빽하게 배치해 한 화면에 들어오게 한다.
-        # 모델 파일·프로필 경로처럼 긴 입력은 한 줄 전체(wide)를 쓴다.
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        form = QWidget()
-        form.setMinimumWidth(1120)  # 이보다 좁으면 글자를 자르는 대신 가로 스크롤을 제공한다.
-        form_layout = QHBoxLayout(form)
-        form_layout.setContentsMargins(2, 2, 2, 2)
-        form_layout.setSpacing(6)
-        for title, _prefix in SECTIONS:
-            if title == "서버":
-                continue
-            per_row = 2                              # 모델·엔진 모두 2열
-            cols = per_row * 4                       # 칸마다 라벨·입력·찾기·추천 4열
-            box = QGroupBox(title)
-            box.setProperty("compactForm", "true")
-            grid = QGridLayout(box)
-            grid.setContentsMargins(8, 0, 8, 2)
-            grid.setHorizontalSpacing(1)
-            grid.setVerticalSpacing(3)  # 항목 사이를 균일하게 띄운다
-            for c in range(per_row):
-                base = c * 4
-                grid.setColumnMinimumWidth(base, 40)      # 라벨(내용에 맞게, 최대 82)
-                grid.setColumnMinimumWidth(base + 1, 76)  # 입력
-                grid.setColumnMinimumWidth(base + 2, 22)  # 찾기 버튼
-                grid.setColumnMinimumWidth(base + 3, 20)  # 추천 버튼
-                grid.setColumnStretch(base + 1, 1)
-            r, cell_in_row = 0, 0
-            for f in FIELDS:
-                if not f.path[:len(_prefix)] == _prefix:
-                    continue
-                wide = f.path in (MODEL_PATH, PROFILE_PATH, ADAPTER_PATH)
-                if wide and cell_in_row:
-                    r += 1
-                    cell_in_row = 0
-                base = cell_in_row * 4
-                label = QLabel(f.label)
-                label.setProperty("fieldLabel", "true")  # 작은 글꼴(한 줄에 들어가게)
-                label.setWordWrap(True)  # 그래도 넘치면 앞부분이 잘리지 않고 2줄로 표시
-                label.setMinimumWidth(88)
-                label.setMaximumWidth(96)
-                label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-                label.setToolTip(_field_tooltip(f))
-                grid.addWidget(label, r, base)
-                self._field_labels[f.path] = label
-                w = self._make_input(f)
-                # 긴 경로 등 내용이 sizeHint를 키워 폼 폭을 밀지 않게 한다(열 stretch가 폭을 결정).
-                w.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-                # 스핀박스는 위/아래 화살표가 눌릴 최소 높이가 필요해 기본 크기를 유지한다.
-                if not isinstance(w, (QSpinBox, QDoubleSpinBox)):
-                    w.setProperty("compact", "true")  # 낮은 입력칸(세로 공간 절약)
-                w.setToolTip(_field_tooltip(f))
-                self._watch_field_changes(w, f.path)
-                if wide:
-                    # 긴 경로 입력은 한 줄 전체를 쓰고, 찾기·관리·추천 버튼은 오른쪽 끝에 둔다.
-                    if f.path == ADAPTER_PATH:
-                        # 찾아보기(하나 고르기) + 관리(목록 편집) + 추천 버튼을 입력칸과
-                        # 한 컨테이너에 묶는다. 그리드 5열에 버튼을 따로 넣으면 왼쪽·오른쪽
-                        # 열의 늘어나는 폭이 비대칭이 되어 우측이 쏠리므로 컨테이너로 합친다.
-                        row_box = QWidget()
-                        row_layout = QHBoxLayout(row_box)
-                        row_layout.setContentsMargins(0, 0, 0, 0)
-                        row_layout.setSpacing(1)
-                        row_layout.addWidget(w, 1)
-                        row_layout.addWidget(self._make_adapter_browse_button())
-                        row_layout.addWidget(self._make_adapter_manage_button())
-                        row_layout.addWidget(self._make_rec_button(f))
-                        grid.addWidget(row_box, r, base + 1, 1, cols - 1)
-                    else:
-                        grid.addWidget(w, r, base + 1, 1, cols - 3)
-                        if f.path == MODEL_PATH:
-                            grid.addWidget(self._make_model_browse_button(), r, cols - 2)
-                        else:
-                            grid.addWidget(self._make_profile_browse_button(), r, cols - 2)
-                        grid.addWidget(self._make_rec_button(f), r, cols - 1)
-                else:
-                    w.setMinimumWidth(76)
-                    grid.addWidget(w, r, base + 1)
-                    grid.addWidget(self._make_rec_button(f), r, base + 3)
-                self.inputs[f.path] = w
-                if wide:
-                    r += 1
-                else:
-                    cell_in_row += 1
-                    if cell_in_row >= per_row:
-                        r += 1
-                        cell_in_row = 0
-            # 남는 세로 공간은 마지막 빈 행이 차지하게 해 필드는 위에 모으고 카드는 꽉 채운다.
-            grid.setRowStretch(grid.rowCount(), 1)
-            # 두 패널을 같은 폭으로 두고 창 높이를 꽉 채운다(하단 여백 없앰).
-            form_layout.addWidget(box, 1)
-        scroll.setWidget(form)
-        outer.addWidget(scroll, 1)
+        # 설정 항목을 사용 목적별 탭으로 나눈다(초보자는 [기본] 탭만 보면 됨).
+        tabs = QTabWidget()
+        self.settings_tabs = tabs
+        for tab_title, tab_hint, groups in SETTINGS_TABS:
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            page = QWidget()
+            page_layout = QVBoxLayout(page)
+            page_layout.setContentsMargins(8, 8, 8, 8)
+            page_layout.setSpacing(8)
+            intro = QLabel(tab_hint)
+            intro.setProperty("hint", "true")
+            intro.setWordWrap(True)
+            page_layout.addWidget(intro)
+            for group_title, group_hint, paths in groups:
+                page_layout.addWidget(self._make_settings_group(group_title, group_hint, paths))
+            page_layout.addStretch(1)
+            scroll.setWidget(page)
+            tabs.addTab(scroll, tab_title)
+        outer.addWidget(tabs, 1)
 
         # 되돌리기 + 저장 줄: 세로 공간을 아끼려고 한 줄에 둔다.
         btn_row = QHBoxLayout()
@@ -505,6 +362,91 @@ class SettingsFormMixin:
         a_close.setShortcut("Esc")
         a_close.triggered.connect(self.close)
         self.addAction(a_close)
+
+    def _make_settings_group(self, title: str, hint: str, paths) -> QGroupBox:
+        """목적별 설정 카드 하나를 만든다(제목 + 한 줄 설명 + 2열 입력 그리드)."""
+        box = QGroupBox(title)
+        box.setProperty("compactForm", "true")
+        col = QVBoxLayout(box)
+        col.setContentsMargins(10, 2, 10, 6)
+        col.setSpacing(2)
+        if hint:
+            hint_label = QLabel(hint)
+            hint_label.setProperty("hint", "true")
+            hint_label.setWordWrap(True)
+            col.addWidget(hint_label)
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 2, 0, 0)
+        grid.setHorizontalSpacing(4)
+        grid.setVerticalSpacing(4)
+        per_row = 2
+        cols = per_row * 4  # 칸마다 라벨·입력·찾기·추천 4열
+        for c in range(per_row):
+            base = c * 4
+            grid.setColumnMinimumWidth(base, 104)     # 라벨(쉬운 이름, 최대 2줄)
+            grid.setColumnMinimumWidth(base + 1, 76)  # 입력
+            grid.setColumnMinimumWidth(base + 2, 22)  # 찾기 버튼
+            grid.setColumnMinimumWidth(base + 3, 20)  # 추천 버튼
+            grid.setColumnStretch(base + 1, 1)
+        by_path = {f.path: f for f in FIELDS}
+        r, cell_in_row = 0, 0
+        for path in paths:
+            f = by_path[path]
+            wide = f.path in (MODEL_PATH, PROFILE_PATH, ADAPTER_PATH)
+            if wide and cell_in_row:
+                r += 1
+                cell_in_row = 0
+            base = cell_in_row * 4
+            label = QLabel(f.label)
+            label.setProperty("fieldLabel", "true")
+            label.setWordWrap(True)
+            label.setMinimumWidth(100)
+            label.setMaximumWidth(112)
+            label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            label.setToolTip(_field_tooltip(f))
+            grid.addWidget(label, r, base)
+            self._field_labels[f.path] = label
+            w = self._make_input(f)
+            # 긴 경로 등 내용이 sizeHint를 키워 폼 폭을 밀지 않게 한다(열 stretch가 폭을 결정).
+            w.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            # 스핀박스는 위/아래 화살표가 눌릴 최소 높이가 필요해 기본 크기를 유지한다.
+            if not isinstance(w, (QSpinBox, QDoubleSpinBox)):
+                w.setProperty("compact", "true")
+            w.setToolTip(_field_tooltip(f))
+            self._watch_field_changes(w, f.path)
+            if wide:
+                if f.path == ADAPTER_PATH:
+                    # 찾아보기(파일/폴더) + 목록 관리 + 추천 버튼을 입력칸과 한 컨테이너로 묶는다.
+                    row_box = QWidget()
+                    row_layout = QHBoxLayout(row_box)
+                    row_layout.setContentsMargins(0, 0, 0, 0)
+                    row_layout.setSpacing(1)
+                    row_layout.addWidget(w, 1)
+                    row_layout.addWidget(self._make_adapter_browse_button())
+                    row_layout.addWidget(self._make_adapter_manage_button())
+                    row_layout.addWidget(self._make_rec_button(f))
+                    grid.addWidget(row_box, r, base + 1, 1, cols - 1)
+                else:
+                    grid.addWidget(w, r, base + 1, 1, cols - 3)
+                    if f.path == MODEL_PATH:
+                        grid.addWidget(self._make_model_browse_button(), r, cols - 2)
+                    else:
+                        grid.addWidget(self._make_profile_browse_button(), r, cols - 2)
+                    grid.addWidget(self._make_rec_button(f), r, cols - 1)
+            else:
+                w.setMinimumWidth(76)
+                grid.addWidget(w, r, base + 1)
+                grid.addWidget(self._make_rec_button(f), r, base + 3)
+            self.inputs[f.path] = w
+            if wide:
+                r += 1
+            else:
+                cell_in_row += 1
+                if cell_in_row >= per_row:
+                    r += 1
+                    cell_in_row = 0
+        col.addLayout(grid)
+        return box
 
     def _make_input(self, f: Field) -> QWidget:
         if f.path == MODEL_PATH:
@@ -615,6 +557,8 @@ class SettingsFormMixin:
                          f"{f.label} 추천값 적용", icon_only=True)
         rec.setFixedSize(20, 20)  # _set_button_icon의 30x30을 압축 배치용으로 줄인다
         rec.setEnabled(rec_value is not None)
+        # 추천값이 없는 항목은 버튼을 숨겨 화면에 체크 표시가 쏟아지지 않게 한다.
+        rec.setVisible(rec_value is not None)
         rec.clicked.connect(partial(self._apply_recommend, f))
         self.rec_btns.append((rec, f))
         return rec
