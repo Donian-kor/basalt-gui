@@ -22,6 +22,21 @@ from PySide6.QtWidgets import (
 
 from .formatters import _big, _dur_ms, _fmt_int, _price_str, _short, _usd
 
+# Qwen4-35B-A3B 공식 API 가격(알리바바 클라우드 Model Studio, 국제=싱가포르, USD/1M 토큰).
+# 출처: https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b (2026-12 기준)
+# 캐시 쓰기는 비워 둔다: 암시적 캐시는 쓰기 할증이 없어 입력 가격($0.06)이 적용된다.
+# 명시적 캐시 생성은 5분 $0.075 / 1시간 $0.12, 명시적 캐시 히트는 $0.003.
+QWEN4_35B_A3B_PRICING = {
+    "cost_input_per_million": 0.06,
+    "cost_output_per_million": 0.36,
+    "cost_cache_write_per_million": None,
+    "cost_cache_hit_per_million": 0.003,
+}
+QWEN4_35B_A3B_PRICE_TOOLTIP = (
+    "Qwen4-35B-A3B 공식 API 가격(알리바바 클라우드 Model Studio, 싱가포르, USD/1M 토큰)\n"
+    "입력 $0.06 · 출력 $0.36 · 캐시 히트 $0.003\n"
+    "명시적 캐시 생성: 5분 $0.075 · 1시간 $0.12 (캐시 쓰기 칸에 입력)")
+
 
 class PricingMixin:
     # -- 사용량(가격 및 누계) — 웹 UI의 #totals/openPricing과 동일 기능 ------
@@ -89,8 +104,12 @@ class PricingMixin:
         self._p_cw = self._price_field(form, "캐시 쓰기")
         self._p_ch = self._price_field(form, "캐시 히트")
         root.addLayout(form)
-        note = QLabel("캐시 가격을 비워 두면 입력 가격이 적용됩니다.")
+        note = QLabel("캐시 가격을 비워 두면 입력 가격이 적용됩니다.\n"
+                      "서버에 저장된 가격이 없으면 Qwen4-35B-A3B 공식 API 가격이 기본값으로 채워지며, "
+                      "저장을 누르면 그 가격으로 누계가 계산됩니다.")
+        note.setWordWrap(True)
         note.setProperty("hint", "true")
+        note.setToolTip(QWEN4_35B_A3B_PRICE_TOOLTIP)
         root.addWidget(note)
 
         self._p_msg = QLabel("")
@@ -103,6 +122,12 @@ class PricingMixin:
                                  "이전 누계는 서버가 .prev.json에 보관합니다.")
         self._p_reset.clicked.connect(self._on_reset_totals)
         row.addWidget(self._p_reset)
+        self._p_default = QPushButton("Qwen4 공식 가격")
+        self._p_default.setProperty("flat", "true")
+        self._p_default.setToolTip(
+            QWEN4_35B_A3B_PRICE_TOOLTIP + "\n이 값을 입력 칸에 다시 채웁니다.")
+        self._p_default.clicked.connect(self._apply_default_pricing)
+        row.addWidget(self._p_default)
         row.addStretch(1)
         close_btn = QPushButton("취소")
         close_btn.setProperty("flat", "true")
@@ -114,15 +139,19 @@ class PricingMixin:
         root.addLayout(row)
 
         # 웹 UI와 같은 초기값: 서버 가격이 있으면 넣고, 캐시는 다르면 채운다.
+        # 서버에 저장된 가격이 없으면 Qwen4-35B-A3B 공식 가격을 기본값으로 채운다.
         t = (self._last_state or {}).get("totals") or {}
         ci = t.get("cost_input_per_million") or 0
-        self._p_in.setText(_price_str(ci) if ci else "")
         co = t.get("cost_output_per_million") or 0
-        self._p_out.setText(_price_str(co) if co else "")
-        cw = t.get("cost_cache_write_per_million")
-        ch = t.get("cost_cache_hit_per_million")
-        self._p_cw.setText("" if cw is None or cw == ci else _price_str(cw))
-        self._p_ch.setText("" if ch is None or ch == ci else _price_str(ch))
+        if not ci and not co:
+            self._apply_default_pricing()
+        else:
+            self._p_in.setText(_price_str(ci) if ci else "")
+            self._p_out.setText(_price_str(co) if co else "")
+            cw = t.get("cost_cache_write_per_million")
+            ch = t.get("cost_cache_hit_per_million")
+            self._p_cw.setText("" if cw is None or cw == ci else _price_str(cw))
+            self._p_ch.setText("" if ch is None or ch == ci else _price_str(ch))
 
         for e in (self._p_in, self._p_out, self._p_cw, self._p_ch):
             e.textChanged.connect(self._price_preview)
@@ -138,6 +167,17 @@ class PricingMixin:
         self._price_preview()
         dlg.exec()
         timer.stop()
+
+    def _apply_default_pricing(self):
+        """Qwen4-35B-A3B 공식 API 가격을 가격 입력 칸에 채운다(기본값)."""
+        for field, key in (
+            (self._p_in, "cost_input_per_million"),
+            (self._p_out, "cost_output_per_million"),
+            (self._p_cw, "cost_cache_write_per_million"),
+            (self._p_ch, "cost_cache_hit_per_million"),
+        ):
+            value = QWEN4_35B_A3B_PRICING[key]
+            field.setText("" if value is None else _price_str(value))
 
     def _price_field(self, form: QFormLayout, label: str) -> QLineEdit:
         """가격 입력 한 칸(빈 칸 = 서버 가격 미지정)."""

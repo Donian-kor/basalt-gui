@@ -203,6 +203,69 @@ class PricingTimerTest(unittest.TestCase):
 
 
 @unittest.skipUnless(QApplication is not None, "PySide6 없음")
+class PricingDefaultTest(unittest.TestCase):
+    """가격 기본값(Qwen4-35B-A3B 공식 API 가격) 내장 동작을 확인한다."""
+
+    @classmethod
+    def setUpClass(cls):
+        if QApplication.instance() is None:
+            cls._app = QApplication([])
+
+    def _open_with_totals(self, totals):
+        class _Stub(QWidget, pricing_dialog.PricingMixin):
+            def __init__(self):
+                QWidget.__init__(self)
+                self._last_state = {"totals": dict(totals)}
+                self.ctrl = mock.MagicMock()
+                self.api_key_edit = QLineEdit()
+
+        stub = _Stub()
+
+        class _FakeDialog(pricing_dialog.QDialog):
+            def exec(self):
+                return 0
+
+        with mock.patch.object(pricing_dialog, "QDialog", _FakeDialog):
+            stub._open_pricing()
+        return stub
+
+    def test_missing_server_pricing_uses_qwen4_official_default(self):
+        stub = self._open_with_totals({
+            "prompt": 1000000, "reused": 0, "written": 0})
+        self.assertEqual(stub._p_in.text(), "0.06")
+        self.assertEqual(stub._p_out.text(), "0.36")
+        # 캐시 쓰기는 비워 입력 가격(0.06)이 적용되게 한다.
+        self.assertEqual(stub._p_cw.text(), "")
+        self.assertEqual(stub._p_ch.text(), "0.003")
+        # 미리보기 비용도 기본 가격으로 계산돼야 한다(입력 1M = $0.06).
+        self.assertEqual(stub._p_cost.text(), "$0.060")
+
+    def test_saved_server_pricing_is_kept(self):
+        stub = self._open_with_totals({
+            "prompt": 1000000, "reused": 0, "written": 0,
+            "cost_input_per_million": 1.0,
+            "cost_output_per_million": 2.0,
+            "cost_cache_write_per_million": None,
+            "cost_cache_hit_per_million": 1.0,
+        })
+        self.assertEqual(stub._p_in.text(), "1")
+        self.assertEqual(stub._p_out.text(), "2")
+        self.assertEqual(stub._p_cw.text(), "")
+        self.assertEqual(stub._p_ch.text(), "")
+
+    def test_default_button_restores_official_prices(self):
+        stub = self._open_with_totals({})
+        stub._p_in.setText("9")
+        stub._p_out.setText("9")
+        stub._p_ch.setText("9")
+        stub._apply_default_pricing()
+        self.assertEqual(stub._p_in.text(), "0.06")
+        self.assertEqual(stub._p_out.text(), "0.36")
+        self.assertEqual(stub._p_cw.text(), "")
+        self.assertEqual(stub._p_ch.text(), "0.003")
+
+
+@unittest.skipUnless(QApplication is not None, "PySide6 없음")
 class RecommendButtonParentTest(unittest.TestCase):
     """추천 버튼이 부모 없이 화면에 뜨는(작은 창 깜빡임) 회귀를 막는다."""
 
