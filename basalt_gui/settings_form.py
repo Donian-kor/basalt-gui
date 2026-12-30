@@ -395,6 +395,7 @@ class SettingsFormMixin:
             grid.setColumnMinimumWidth(base + 3, 20)  # 추천 버튼
             grid.setColumnStretch(base + 1, 1)
         by_path = {f.path: f for f in FIELDS}
+        rec_start = len(self.rec_btns)
         r, cell_in_row = 0, 0
         for path in paths:
             f = by_path[path]
@@ -430,7 +431,7 @@ class SettingsFormMixin:
                     row_layout.addWidget(w, 1)
                     row_layout.addWidget(self._make_adapter_browse_button())
                     row_layout.addWidget(self._make_adapter_manage_button())
-                    row_layout.addWidget(self._make_rec_button(f))
+                    self._place_rec_button(row_layout, f)
                     grid.addWidget(row_box, r, base + 1, 1, cols - 1)
                 else:
                     grid.addWidget(w, r, base + 1, 1, cols - 3)
@@ -438,11 +439,11 @@ class SettingsFormMixin:
                         grid.addWidget(self._make_model_browse_button(), r, cols - 2)
                     else:
                         grid.addWidget(self._make_profile_browse_button(), r, cols - 2)
-                    grid.addWidget(self._make_rec_button(f), r, cols - 1)
+                    self._place_rec_button(grid, f, r, cols - 1)
             else:
                 w.setMinimumWidth(76)
                 grid.addWidget(w, r, base + 1)
-                grid.addWidget(self._make_rec_button(f), r, base + 3)
+                self._place_rec_button(grid, f, r, base + 3)
             self.inputs[f.path] = w
             if wide:
                 r += 1
@@ -452,6 +453,10 @@ class SettingsFormMixin:
                     r += 1
                     cell_in_row = 0
         col.addLayout(grid)
+        # 그리드를 카드에 붙여 버튼에 부모가 생긴 뒤에 표시 여부를 정한다.
+        # (부모 없는 QPushButton에 setVisible(True)를 부르면 독립 창으로 잠깐 뜬다.)
+        for btn, _field in self.rec_btns[rec_start:]:
+            btn.setVisible(bool(btn.property("hasRecommendation")))
         return box
 
     def _make_input(self, f: Field) -> QWidget:
@@ -567,10 +572,15 @@ class SettingsFormMixin:
                          f"{f.label} 추천값 적용", icon_only=True)
         rec.setFixedSize(20, 20)  # _set_button_icon의 30x30을 압축 배치용으로 줄인다
         rec.setEnabled(rec_value is not None)
-        # 추천값이 없는 항목은 버튼을 숨겨 화면에 체크 표시가 쏟아지지 않게 한다.
-        rec.setVisible(rec_value is not None)
+        rec.setProperty("hasRecommendation", rec_value is not None)
         rec.clicked.connect(partial(self._apply_recommend, f))
         self.rec_btns.append((rec, f))
+        return rec
+
+    def _place_rec_button(self, layout, f: Field, *add_args):
+        """추천 버튼을 레이아웃에 붙이기만 한다(표시 여부는 그리드를 카드에 붙인 뒤)."""
+        rec = self._make_rec_button(f)
+        layout.addWidget(rec, *add_args)
         return rec
 
     # -- 모델 팩 선택(기능 1) ------------------------------------------------

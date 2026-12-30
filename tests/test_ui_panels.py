@@ -22,7 +22,7 @@ try:
         QTableWidget,
         QWidget,
     )
-    from basalt_gui import bench_panel, pricing_dialog, status_panel
+    from basalt_gui import bench_panel, fields, pricing_dialog, settings_form, status_panel
 except ImportError:  # PySide6 없는 환경
     QApplication = None
     bench_panel = pricing_dialog = status_panel = None
@@ -200,6 +200,61 @@ class PricingTimerTest(unittest.TestCase):
         self.assertEqual(stub.armed_in_dialog["text"], "다시 눌러 초기화")
         # 대화상자가 닫힌 뒤에는 타이머가 다음 대화상자의 무장을 풀 수 없어야 한다.
         self.assertFalse(stub._reset_timer.isActive())
+
+
+@unittest.skipUnless(QApplication is not None, "PySide6 없음")
+class RecommendButtonParentTest(unittest.TestCase):
+    """추천 버튼이 부모 없이 화면에 뜨는(작은 창 깜빡임) 회귀를 막는다."""
+
+    @classmethod
+    def setUpClass(cls):
+        if QApplication.instance() is None:
+            cls._app = QApplication([])
+
+    def test_group_buttons_are_parented_before_visibility_is_set(self):
+        from PySide6.QtWidgets import QLineEdit
+
+        class _Stub(QWidget, settings_form.SettingsFormMixin):
+            def __init__(self):
+                QWidget.__init__(self)
+                self.rec_btns = []
+                self.inputs = {}
+                self._field_labels = {}
+
+            def _recommended_value(self, f):
+                return 1 if f.path == ("server", "port") else None
+
+            def _is_reference_machine(self):
+                return False
+
+            def _apply_recommend(self, f):
+                pass
+
+            def _make_input(self, f):
+                return QLineEdit()
+
+            def _watch_field_changes(self, w, path):
+                pass
+
+            def _make_model_browse_button(self):
+                return QPushButton()
+
+            def _make_profile_browse_button(self):
+                return QPushButton()
+
+        stub = _Stub()
+        box = stub._make_settings_group(
+            "제목", "설명", [("server", "port"), ("server", "host")])
+        self.assertEqual(len(stub.rec_btns), 2)
+        for btn, field in stub.rec_btns:
+            # 부모 없는 최상위 창이면 시작 시 화면에 깜빡인다.
+            self.assertIsNotNone(btn.parent())
+            self.assertFalse(btn.isWindow())
+            if field.path == ("server", "port"):
+                self.assertFalse(btn.isHidden())
+            else:
+                self.assertTrue(btn.isHidden())
+        self.assertIsNotNone(box)
 
 
 if __name__ == "__main__":
