@@ -413,17 +413,25 @@ class SettingsFormMixin:
                 if wide:
                     # 긴 경로 입력은 한 줄 전체를 쓰고, 찾기·관리·추천 버튼은 오른쪽 끝에 둔다.
                     if f.path == ADAPTER_PATH:
-                        # 찾아보기(하나 고르기) + 관리(목록 편집) 버튼을 나란히 둔다.
-                        grid.addWidget(w, r, base + 1, 1, cols - 4)
-                        grid.addWidget(self._make_adapter_browse_button(), r, cols - 3)
-                        grid.addWidget(self._make_adapter_manage_button(), r, cols - 2)
+                        # 찾아보기(하나 고르기) + 관리(목록 편집) + 추천 버튼을 입력칸과
+                        # 한 컨테이너에 묶는다. 그리드 5열에 버튼을 따로 넣으면 왼쪽·오른쪽
+                        # 열의 늘어나는 폭이 비대칭이 되어 우측이 쏠리므로 컨테이너로 합친다.
+                        row_box = QWidget()
+                        row_layout = QHBoxLayout(row_box)
+                        row_layout.setContentsMargins(0, 0, 0, 0)
+                        row_layout.setSpacing(1)
+                        row_layout.addWidget(w, 1)
+                        row_layout.addWidget(self._make_adapter_browse_button())
+                        row_layout.addWidget(self._make_adapter_manage_button())
+                        row_layout.addWidget(self._make_rec_button(f))
+                        grid.addWidget(row_box, r, base + 1, 1, cols - 1)
                     else:
                         grid.addWidget(w, r, base + 1, 1, cols - 3)
                         if f.path == MODEL_PATH:
                             grid.addWidget(self._make_model_browse_button(), r, cols - 2)
                         else:
                             grid.addWidget(self._make_profile_browse_button(), r, cols - 2)
-                    grid.addWidget(self._make_rec_button(f), r, cols - 1)
+                        grid.addWidget(self._make_rec_button(f), r, cols - 1)
                 else:
                     w.setMinimumWidth(76)
                     grid.addWidget(w, r, base + 1)
