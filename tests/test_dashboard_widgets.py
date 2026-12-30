@@ -88,10 +88,85 @@ class SlotTilesTest(unittest.TestCase):
         texts = [label.text() for label in labels]
         self.assertIn("슬롯 0", texts)
         self.assertIn("생성 중", texts)
-        self.assertIn("컨텍스트 25% · 2.0k/8.2k", texts)
+        self.assertIn("컨텍스트 25% · 2.0k / 8.2k", texts)
         self.assertIn("42.5 tok/s", texts)
         badge = next(label for label in labels if label.text() == "생성 중")
         self.assertEqual(badge.property("tone"), "green")
+        # 단일 GPU 환경에서 의미없던 진행바는 슬롯 타일에서 뺀다.
+        self.assertEqual(first.findChildren(dw.QProgressBar), [])
+
+
+@unittest.skipUnless(QApplication is not None, "PySide6 없음")
+class HardwareBoardTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if QApplication.instance() is None:
+            cls._app = QApplication([])
+
+    def test_single_gpu_is_big_card_and_side_has_cpu_ram_disk(self):
+        board = dw.HardwareBoard()
+        board.update_hardware(
+            {"gpus": [{"index": 0, "util": 77, "temp": 68, "power": 180,
+                       "power_limit": 250, "mem_used": 9 * 1024**3,
+                       "mem_total": 16 * 1024**3, "sm_clock": 2100,
+                       "pcie_rx_mb": 120, "pcie_tx_mb": 8}],
+             "cpu": 22, "ram_used": 12 * 1024**3, "ram_total": 32 * 1024**3,
+             "disk_read_mb": 3.5},
+            {"gpus": [{"index": 0, "name": "RTX 4090"}],
+             "cpu_name": "Ryzen 9", "cores": 16, "threads": 32})
+        self.assertTrue(board.isVisible())
+        self.assertEqual(board._layout.count(), 2)
+        gpu_card = board._layout.itemAt(0).widget()
+        texts = [l.text() for l in gpu_card.findChildren(dw.QLabel)]
+        self.assertIn("GPU 0 · RTX 4090", texts)
+        self.assertIn("77%", texts)
+        self.assertIn("68°C", texts)
+        side = board._layout.itemAt(1).widget()
+        side_texts = [l.text() for l in side.findChildren(dw.QLabel)]
+        self.assertIn("CPU", side_texts)
+        self.assertIn("RAM", side_texts)
+        self.assertIn("디스크", side_texts)
+
+    def test_no_gpu_still_shows_empty_card(self):
+        board = dw.HardwareBoard()
+        board.update_hardware({"cpu": 5}, {})
+        self.assertEqual(board._layout.count(), 2)
+        gpu_card = board._layout.itemAt(0).widget()
+        texts = [l.text() for l in gpu_card.findChildren(dw.QLabel)]
+        self.assertIn("GPU 정보 없음", texts)
+
+
+@unittest.skipUnless(QApplication is not None, "PySide6 없음")
+class RequestListTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if QApplication.instance() is None:
+            cls._app = QApplication([])
+
+    def test_requests_render_as_summary_rows(self):
+        req_list = dw.RequestList()
+        req_list.update_requests([
+            {"id": 101, "path": "/v1/chat/completions", "duration_s": 3.2,
+             "decode_tok_s": 42.5, "prompt_tokens": 1200,
+             "output_tokens": 128, "ttft_s": 0.42, "reused": 400},
+            {"id": 100, "path": "/v1/completions", "duration_s": 1.1,
+             "prompt_tokens": 200, "output_tokens": 30},
+        ])
+        self.assertTrue(req_list.isVisible())
+        self.assertEqual(req_list._layout.count(), 2)
+        row = req_list._layout.itemAt(0).widget()
+        texts = [l.text() for l in row.findChildren(dw.QLabel)]
+        self.assertIn("요청 #101", texts)
+        self.assertIn("/v1/chat/completions", texts)
+        self.assertIn("3.2초 · 42.5 tok/s", texts)
+
+    def test_empty_requests_show_hint(self):
+        req_list = dw.RequestList()
+        req_list.update_requests([])
+        self.assertTrue(req_list.isVisible())
+        self.assertEqual(req_list._layout.count(), 1)
+        row = req_list._layout.itemAt(0).widget()
+        self.assertEqual(row.text(), "아직 요청 기록이 없습니다.")
 
 
 if __name__ == "__main__":

@@ -225,6 +225,7 @@ QFrame[slotTile="true"] {{
     border-radius: 9px;
 }}
 QLabel[slotName="true"] {{ color: #334155; font-size: 9pt; font-weight: 700; }}
+QLabel[slotSpeed="true"] {{ color: #0F172A; font-size: 14pt; font-weight: 700; }}
 QLabel[slotMeta="true"] {{ color: #64748B; font-size: 9pt; }}
 QLabel[slotValue="true"] {{ color: #0F172A; font-size: 12pt; font-weight: 700; }}
 QLabel[slotState="true"] {{
@@ -239,6 +240,42 @@ QLabel[slotState="true"][tone="slate"] {{ color: #475569; background-color: #F1F
 /* 카드의 '항목: 값' 한 줄 — 값이 바로 옆에 붙고 크게 읽힌다 */
 QLabel[cardLabel="true"] {{ color: #475569; font-size: 11pt; }}
 QLabel[cardValue="true"] {{ color: #0F172A; font-size: 12pt; font-weight: 700; }}
+/* 하드웨어 보드: 단일 GPU를 큰 카드로, CPU·RAM·디스크를 옆 타일로 */
+QFrame[hwTile="true"] {{
+    background-color: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 9px;
+}}
+QLabel[hwTitle="true"] {{ color: #334155; font-size: 10pt; font-weight: 700; }}
+QLabel[hwBig="true"] {{ color: #0F172A; font-size: 22pt; font-weight: 700; }}
+QLabel[hwUnit="true"] {{ color: #64748B; font-size: 10pt; font-weight: 600; }}
+QLabel[hwMeta="true"] {{ color: #64748B; font-size: 9pt; }}
+QLabel[hwMetaStrong="true"] {{ color: #0F172A; font-size: 9pt; font-weight: 700; }}
+QLabel[hwBadge="true"] {{
+    border-radius: 8px; padding: 2px 8px; font-size: 8pt; font-weight: 700;
+}}
+QLabel[hwBadge="true"][tone="slate"] {{ color: #475569; background-color: #F1F5F9; }}
+QLabel[hwBadge="true"][tone="amber"] {{ color: #92400E; background-color: #FEF3C7; }}
+QLabel[hwBadge="true"][tone="red"] {{ color: #B91C1C; background-color: #FEE2E2; }}
+QLabel[hwStatKey="true"] {{ color: #64748B; font-size: 9pt; }}
+QLabel[hwStatValue="true"] {{ color: #334155; font-size: 9pt; font-weight: 600; }}
+QFrame[statTile="true"] {{
+    background-color: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 9px;
+}}
+QLabel[statTitle="true"] {{ color: #64748B; font-size: 9pt; font-weight: 700; }}
+QLabel[statValue="true"] {{ color: #0F172A; font-size: 12pt; font-weight: 700; }}
+/* 최근 요청 요약 행: 표 대신 한 줄짜리 카드로 최신 요청을 읽는다 */
+QFrame[reqRow="true"] {{
+    background-color: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+}}
+QLabel[reqId="true"] {{ color: #64748B; font-size: 8pt; font-weight: 700; }}
+QLabel[reqPath="true"] {{ color: #334155; font-size: 9pt; }}
+QLabel[reqPrimary="true"] {{ color: #0F172A; font-size: 10pt; font-weight: 700; }}
+QLabel[reqMeta="true"] {{ color: #64748B; font-size: 9pt; }}
 QPushButton {{
     background-color: {C_PRIMARY};
     color: white;

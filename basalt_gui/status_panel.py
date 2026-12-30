@@ -29,7 +29,10 @@ from PySide6.QtWidgets import (
 )
 
 from .dashboard_widgets import (
+    HardwareBoard,
+    RequestList,
     SlotTiles,
+    add_card_action,
     make_section_card,
     queue_tone,
     repolish,
@@ -248,7 +251,17 @@ class StatusPanelMixin:
             header.sectionResized.connect(self._on_table_resized)
             return table
 
-        # 3b) 슬롯 카드: 한눈에 보는 타일(위) → 자세한 표(아래) 순서로 둔다.
+        # 3b) 슬롯 카드: 슬롯 타일이 기본 화면이고, 자세한 표는 '상세 표 보기'로 펼친다.
+        def _detail_toggle(title: str, table: QTableWidget) -> QPushButton:
+            btn = QPushButton("상세 표 보기")
+            btn.setProperty("flat", "true")
+            btn.setCheckable(True)
+            btn.setToolTip(title + "의 자세한 표를 펼치거나 숨깁니다.")
+            btn.toggled.connect(
+                lambda on: (table.setVisible(on),
+                            btn.setText("상세 표 숨기기" if on else "상세 표 보기")))
+            return btn
+
         slots_card, slots_col, self._slots_total_label = make_section_card(
             "슬롯", "총 0개")
         self._slot_tiles = SlotTiles()
@@ -269,24 +282,34 @@ class StatusPanelMixin:
         self.slots_table.horizontalHeader().setFixedHeight(28)
         self.slots_table.setFixedHeight(28 + 25 * 2)
         slots_col.addWidget(self.slots_table)
+        self.slots_table.setVisible(False)
+        self._slots_detail_btn = _detail_toggle("슬롯", self.slots_table)
+        add_card_action(slots_card, self._slots_detail_btn)
         inner_col.addWidget(slots_card)
 
-        # 3c) 하드웨어 카드: 제목 옆에 지금 상태를 한 줄로 요약한다.
+        # 3c) 하드웨어 카드: GPU 중심 보드(기본) + 자세한 표(접힘).
         hw_card, hw_col, self._hw_hint = make_section_card(
             "하드웨어", "1초마다 갱신")
+        self._hw_board = HardwareBoard()
+        hw_col.addWidget(self._hw_board)
         self.hw_table = _make_table(
             ["기기", "사용량", "온도", "전력", "메모리", "대역폭", "비고"], "hw")
         self.hw_table.setAccessibleName("하드웨어 상세 표")
         # 하드웨어 표는 행 수만큼만 높이를 잡아 아래쪽 빈 여백을 줄인다(최대 5행).
         self.hw_table.setFixedHeight(28 + 26 * 2 + 14)
         hw_col.addWidget(self.hw_table)
+        self.hw_table.setVisible(False)
+        self._hw_detail_btn = _detail_toggle("하드웨어", self.hw_table)
+        add_card_action(hw_card, self._hw_detail_btn)
         inner_col.addWidget(hw_card)
 
-        # 3d) 최근 요청 카드: 창이 커져도 카드가 세로로 늘어나지 않게 고정한다.
+        # 3d) 최근 요청 카드: 요약 행이 기본이고, 자세한 표는 '상세 표 보기'로 펼친다.
         req_card, req_col, self._req_hint = make_section_card(
             "최근 요청", "최근 5건")
         req_card.setSizePolicy(QSizePolicy.Policy.Preferred,
                                QSizePolicy.Policy.Fixed)
+        self._req_list = RequestList()
+        req_col.addWidget(self._req_list)
         self.req_table = _make_table(
             ["id", "엔드포인트", "슬롯", "소요", "프롬프트", "출력", "속도",
              "첫토큰 (TTFT)", "재사용", "읽기 속도", "전문가 적중", "MTP"], "req")
@@ -311,6 +334,9 @@ class StatusPanelMixin:
         self.req_table.setFixedHeight(28 + 5 * 26)
         self.req_table.setAccessibleName("최근 요청 기록")
         req_col.addWidget(self.req_table, 1)
+        self.req_table.setVisible(False)
+        self._req_detail_btn = _detail_toggle("최근 요청", self.req_table)
+        add_card_action(req_card, self._req_detail_btn)
         inner_col.addWidget(req_card)
 
         scroll.setWidget(inner)
@@ -760,8 +786,11 @@ class StatusPanelMixin:
         self._render_requests(data.get("requests") or [])
 
     def _render_requests(self, requests: list):
-        """최근 요청 20건을 표로 채운다(웹 UI의 최근 요청 표와 같은 정보)."""
+        """최근 요청을 요약 행으로 보여 주고, 자세한 표도 함께 채운다."""
         rows = [r for r in requests if isinstance(r, dict)][:20]
+        req_list = getattr(self, "_req_list", None)
+        if req_list is not None:
+            req_list.update_requests(requests)
         self.req_table.setRowCount(len(rows))
         self.req_table.setFixedHeight(28 + 26 * min(max(1, len(rows)), 5))
         # 카드 제목 옆에 건수와 평균 소요 시간을 요약한다(표를 읽기 전에 규모 파악).
@@ -827,9 +856,12 @@ class StatusPanelMixin:
                       "preempted": "선점됨", "asleep": "절전", "unloaded": "내려감"}
 
     def _render_hardware(self, hw: dict, hw_static: dict):
-        """하드웨어 표(GPU별/CPU/디스크)를 채운다."""
+        """하드웨어 보드(GPU 중심 카드)와 자세한 표를 채운다."""
         if not isinstance(hw, dict):
             return
+        board = getattr(self, "_hw_board", None)
+        if board is not None:
+            board.update_hardware(hw, hw_static if isinstance(hw_static, dict) else {})
         names = {}
         for g in (hw_static or {}).get("gpus") or []:
             if isinstance(g, dict):
