@@ -18,6 +18,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QDialog,
     QDoubleSpinBox,
     QFileDialog,
     QFrame,
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -37,6 +39,12 @@ from PySide6.QtWidgets import (
 )
 
 from . import config_io
+from .adapter_dialog import (
+    AdapterListDialog,
+    adapter_entries_from_text,
+    adapter_entries_to_text,
+    adapter_entries_to_value,
+)
 from .fields import (
     ADAPTER_PATH, EXPERT_CACHE_PATH, FIELDS, KV_DISK_PATH, KV_POOL_PATH,
     KV_RESIDENT_PATH, LISTEN_FD_PATH, MODEL_PATH,
@@ -403,14 +411,18 @@ class SettingsFormMixin:
                 w.setToolTip(_field_tooltip(f))
                 self._watch_field_changes(w, f.path)
                 if wide:
-                    # 긴 경로 입력은 한 줄 전체를 쓰고, 찾기·추천 버튼은 오른쪽 끝에 둔다.
-                    grid.addWidget(w, r, base + 1, 1, cols - 3)
-                    if f.path == MODEL_PATH:
-                        grid.addWidget(self._make_model_browse_button(), r, cols - 2)
-                    elif f.path == ADAPTER_PATH:
-                        grid.addWidget(self._make_adapter_browse_button(), r, cols - 2)
+                    # 긴 경로 입력은 한 줄 전체를 쓰고, 찾기·관리·추천 버튼은 오른쪽 끝에 둔다.
+                    if f.path == ADAPTER_PATH:
+                        # 찾아보기(하나 고르기) + 관리(목록 편집) 버튼을 나란히 둔다.
+                        grid.addWidget(w, r, base + 1, 1, cols - 4)
+                        grid.addWidget(self._make_adapter_browse_button(), r, cols - 3)
+                        grid.addWidget(self._make_adapter_manage_button(), r, cols - 2)
                     else:
-                        grid.addWidget(self._make_profile_browse_button(), r, cols - 2)
+                        grid.addWidget(w, r, base + 1, 1, cols - 3)
+                        if f.path == MODEL_PATH:
+                            grid.addWidget(self._make_model_browse_button(), r, cols - 2)
+                        else:
+                            grid.addWidget(self._make_profile_browse_button(), r, cols - 2)
                     grid.addWidget(self._make_rec_button(f), r, cols - 1)
                 else:
                     w.setMinimumWidth(76)
@@ -635,6 +647,65 @@ class SettingsFormMixin:
 
     def _show_adapter_browse_menu(self, button: QPushButton, menu: QMenu):
         menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+
+    def _make_adapter_manage_button(self) -> QPushButton:
+        """LoRA/제어 벡터 여러 개를 목록으로 관리하는 버튼."""
+        manage = QPushButton()
+        manage.setProperty("flat", "true")
+        manage.setToolTip(
+            "LoRA/제어 벡터 목록 관리\n"
+            "파일·폴더를 여러 개 추가하거나 빼고, 순서와 강도(scale)를 조절합니다.\n"
+            "여러 개를 넣으면 합쳐서 적용됩니다.")
+        _set_button_icon(manage, QStyle.StandardPixmap.SP_FileDialogListView,
+                         "LoRA/제어 벡터 목록 관리", icon_only=True)
+        manage.setFixedSize(22, 22)  # 압축 배치용
+        manage.clicked.connect(self._on_manage_adapters)
+        return manage
+
+    def _adapter_base_dir(self) -> str:
+        """목록 관리 대화상자가 처음 열릴 폴더(adapters 우선)."""
+        base = Path(getattr(self, "path", "") or config_io.DEFAULT_CONFIG).parent
+        adapters_dir = base / "adapters"
+        if adapters_dir.is_dir():
+            return str(adapters_dir)
+        if base.is_dir():
+            return str(base)
+        return str(config_io.BASALT_ROOT)
+
+    def _on_manage_adapters(self):
+        """LoRA/제어 벡터 목록 관리 대화상자를 연다."""
+        w = self.inputs.get(ADAPTER_PATH)
+        if not isinstance(w, QLineEdit):
+            return
+        text = w.text().strip()
+        try:
+            entries = adapter_entries_from_text(text)
+        except ValueError as exc:
+            QMessageBox.warning(
+                self, "LoRA/제어 벡터 관리",
+                "지금 입력칸의 값을 목록으로 바꿀 수 없습니다.\n"
+                f"{exc}\n\n"
+                "입력칸을 비우거나 형식을 고친 뒤 다시 열어 주세요.")
+            return
+        dlg = AdapterListDialog(
+            entries, self._adapter_path_to_text, self._adapter_base_dir(), self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        new_entries = dlg.result_entries()
+        try:
+            new_value = adapter_entries_to_value(new_entries)
+        except ValueError as exc:
+            QMessageBox.warning(self, "LoRA/제어 벡터 관리", str(exc))
+            return
+        if new_value == _adapter_value(text):
+            return
+        w.setText(adapter_entries_to_text(new_entries))
+        if new_entries:
+            self.statusBar().showMessage(
+                f"LoRA/제어 벡터 {len(new_entries)}개로 바꿨습니다(저장 전).", 4000)
+        else:
+            self.statusBar().showMessage(
+                "LoRA/제어 벡터를 모두 뺐습니다(저장 전).", 4000)
 
     def _adapter_dialog_start(self) -> str:
         """어댑터 선택 대화상자가 처음 열릴 폴더를 정한다."""

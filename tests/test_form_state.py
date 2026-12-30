@@ -56,6 +56,9 @@ class _Form(view.SettingsFormMixin if view is not None else object):
     def _refresh_field_marks(self, *args):
         pass
 
+    def statusBar(self):
+        return mock.MagicMock()
+
     def _on_model_combo_activated(self, *args):
         pass
 
@@ -149,6 +152,40 @@ class MissingFieldStateTest(unittest.TestCase):
                          "adapters/lora.safetensors")
         w.setText("")
         self.assertNotIn("adapter", form._gather()["models"][0])
+
+    def test_manage_adapters_dialog_updates_field_and_gathers(self):
+        from basalt_gui import settings_form
+        form = _Form(self._min_cfg())
+
+        class _FakeDialog:
+            def __init__(self, entries, path_to_text, start_dir, parent):
+                pass
+
+            def exec(self):
+                return settings_form.QDialog.DialogCode.Accepted
+
+            def result_entries(self):
+                return [{"file": "adapters/a"},
+                        {"file": "adapters/b", "scale": 0.5}]
+
+        with mock.patch.object(settings_form, "AdapterListDialog", _FakeDialog):
+            form._on_manage_adapters()
+        w = form.inputs[("models", 0, "adapter")]
+        self.assertEqual(
+            form._gather()["models"][0]["adapter"],
+            ["adapters/a", {"file": "adapters/b", "scale": 0.5}])
+        self.assertTrue(w.property("changed") in ("true", True)
+                        or form._check_dirty())
+
+    def test_manage_adapters_rejects_broken_json_without_opening(self):
+        from basalt_gui import settings_form
+        form = _Form(self._min_cfg())
+        form.inputs[("models", 0, "adapter")].setText("[broken")
+        with mock.patch.object(settings_form.QMessageBox, "warning") as warn, \
+                mock.patch.object(settings_form, "AdapterListDialog") as dlg:
+            form._on_manage_adapters()
+        warn.assert_called_once()
+        dlg.assert_not_called()
 
     def test_adapter_path_to_text_relative_to_config_dir(self):
         # 파일·폴더 선택 버튼은 설정 파일 폴더 기준 상대경로로 넣는다.

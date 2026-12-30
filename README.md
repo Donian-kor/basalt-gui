@@ -34,8 +34,10 @@ PySide6가 필요합니다(`pip install -r requirements.txt`). Basalt 설치 폴
 - `kv-resident`에 숫자 셀 수 외에 `host`·`auto`를 입력할 수 있습니다(Mistral 5 Nano·Muse Glimmer 1.5).
 - `kv-disk`는 `kv=int8` 외에 `kv=fp16`도 지원합니다.
 - `adapter` 입력칸은 모델 파일 바로 아래에 한 줄 전체 폭으로 있고, 찾아보기 버튼 메뉴에서 파일·폴더를 고릅니다.
-  경로 문자열과 JSON 객체·목록을 모두 받습니다. 별도 모델 이름(`base`+`adapter`)으로
-  여러 항목을 쓰려면 설정 파일의 `models`에 직접 추가해야 합니다(이 도구는 첫 모델 항목만 편집).
+  경로 문자열과 JSON 객체·목록을 모두 받습니다. 옆의 목록 버튼(**LoRA/제어 벡터 관리**)으로 여러 LoRA/제어 벡터를
+  추가·삭제·순서 변경하고 강도(`scale`)를 조절할 수 있으며, 여러 개는 합쳐서 적용됩니다.
+  별도 모델 이름(`base`+`adapter`)으로 여러 항목을 쓰려면 설정 파일의 `models`에 직접 추가해야 합니다
+  (이 도구는 첫 모델 항목만 편집).
 - 어댑터 항목이 있는 설정에서는 요청마다 `model` 이름이 필수입니다(없거나 모르면 404).
 - 0.12.0 동작 변경 메모: Hy4-flash 기본 `vram-reserve-mib` 1,536 → 512MiB, `suffix-draft`는
   Mistral 5 Nano·Muse Glimmer 1.5에서 미지원, `expert-profile-save`는 DeepSeek 4.1도 지원합니다.
