@@ -209,12 +209,13 @@ class SettingsFormMixin:
                    if self._is_reference_machine() else "공식 기본값을 넣습니다.")
         for name, key, tip in ((opt_name, "opt", opt_tip),
                               ("메모리 여유", "lean",
-                               "속도를 내려주는 대신 VRAM/RAM을 가장 아끼는 값으로 넣습니다."),
+                               "답변 속도는 조금 포기하고, 그래픽카드 메모리(VRAM)와\n"
+                               "컴퓨터 메모리(RAM)를 가장 아끼는 값으로 맞춥니다."),
                               ("엔진 기본값", "engine",
                                "모델 파일은 그대로 두고, LoRA·메모리·품질·서버 설정을\n"
-                               "Basalt 엔진 기본값으로 되돌립니다.\n"
-                               "엔진이 직접 고르는 항목(auto·모델별 값)은 설정에서 지웁니다.\n"
-                               "저장 전까지는 파일에 쓰이지 않습니다.")):
+                               "Basalt 엔진이 정한 기본값으로 되돌립니다.\n"
+                               "엔진이 알아서 고르는 항목(auto·모델별 값)은 설정에서 지웁니다.\n"
+                               "저장하기 전에는 파일에 쓰이지 않습니다.")):
             btn = QPushButton(name)
             btn.setProperty("flat", "true")
             btn.setToolTip(tip)
@@ -229,15 +230,15 @@ class SettingsFormMixin:
         action_row.setSpacing(8)
         self.start_btn = QPushButton("서버 시작")
         self.start_btn.setToolTip(
-            "Basalt 설치 폴더의 서버(basalt.exe serve)를 콘솔 창 없이 백그라운드로 실행합니다.\n"
-            "모델 로드에 수십 초가 걸리며, 상태가 '실행 중'으로 바뀌면 자동 갱신됩니다.")
+            "Basalt 설치 폴더의 서버(basalt.exe serve)를 검은 명령 창 없이 뒤에서 실행합니다.\n"
+            "모델을 올리는 데 수십 초가 걸리며, 상태가 '실행 중'으로 바뀌면 화면이 자동으로 갱신됩니다.")
         _set_button_icon(self.start_btn, QStyle.StandardPixmap.SP_MediaPlay, "서버 시작")
         self.start_btn.clicked.connect(self._on_start_server)
         action_row.addWidget(self.start_btn)
         self.stop_btn = QPushButton("서버 끄기")
         self.stop_btn.setProperty("danger", "true")
-        self.stop_btn.setToolTip("실행 중인 Basalt 서버를 점진적으로 종료합니다.\n"
-                                 "필요하면 강제 종료 전에 한 번 더 묻습니다.")
+        self.stop_btn.setToolTip("실행 중인 Basalt 서버를 안전하게 끕니다.\n"
+                                 "바로 꺼지지 않으면 강제 종료 전에 한 번 더 묻습니다.")
         _set_button_icon(self.stop_btn, QStyle.StandardPixmap.SP_MediaStop, "서버 끄기")
         self.stop_btn.clicked.connect(self._on_stop_server)
         action_row.addWidget(self.stop_btn)
@@ -250,8 +251,7 @@ class SettingsFormMixin:
         cfg_check_btn = QPushButton()
         cfg_check_btn.setProperty("flat", "true")
         cfg_check_btn.setToolTip(
-            "공식 설정 검사(basalt.exe config check --json)를 실행해 결과를 보여줍니다.\n"
-            "지금 열려 있는 설정 파일을 검사합니다.")
+            "지금 열려 있는 설정 파일이 엔진 규칙에 맞는지 공식 검사기(basalt.exe)로 확인해 결과를 보여줍니다.")
         _set_button_icon(cfg_check_btn, QStyle.StandardPixmap.SP_DialogApplyButton,
                          "공식 설정 검사", icon_only=True)
         cfg_check_btn.clicked.connect(self._on_config_check_clicked)
@@ -259,17 +259,18 @@ class SettingsFormMixin:
         plan_btn = QPushButton()
         plan_btn.setProperty("flat", "true")
         plan_btn.setToolTip(
-            "basalt serve MODEL --gpu-plan으로 시작 전 메모리 배치를 미리 계산해 보여줍니다.\n"
-            "모델을 로드하지 않고 팩을 읽어 계산만 하므로 팩 크기에 따라 시간이 걸릴 수 있습니다.\n"
-            "현재 폼의 gpu·gpu-mode·gpu-share 값으로 계산합니다.")
+            "서버를 시작하기 전에 그래픽카드 메모리(VRAM)와 컴퓨터 메모리(RAM)에\n"
+            "무엇이 얼마나 들어가는지 미리 계산해 보여줍니다.\n"
+            "모델을 올리지 않고 모델 팩만 읽어 계산하므로 팩 크기에 따라 시간이 걸릴 수 있습니다.\n"
+            "지금 화면에 적힌 GPU·GPU 모드·GPU 비율 값으로 계산합니다.")
         _set_button_icon(plan_btn, QStyle.StandardPixmap.SP_FileDialogDetailedView,
                          "메모리 계획 미리보기", icon_only=True)
         plan_btn.clicked.connect(self._on_gpu_plan_clicked)
         action_row.addWidget(plan_btn)
         web_btn = QPushButton()
         web_btn.setProperty("flat", "true")
-        web_btn.setToolTip("기본 브라우저로 Basalt 웹 UI를 엽니다.\n"
-                           "위 주소/포트 입력란의 값을 사용합니다.")
+        web_btn.setToolTip("기본 브라우저로 Basalt 상태 페이지(웹 UI)를 엽니다.\n"
+                           "위 서버 주소·포트 입력란의 값을 사용합니다.")
         _set_button_icon(web_btn, QStyle.StandardPixmap.SP_ComputerIcon,
                          "Basalt 웹 UI 열기", icon_only=True)
         web_btn.clicked.connect(self._open_web_ui)
@@ -277,17 +278,16 @@ class SettingsFormMixin:
         self.unload_btn = QPushButton("언로드")
         self.unload_btn.setProperty("flat", "true")
         self.unload_btn.setProperty("dangerOutline", "true")
-        self.unload_btn.setToolTip("로드된 모델을 내립니다(POST /v1/unload).\n"
-                                   "다음 요청에서 자동으로 다시 로드합니다.")
+        self.unload_btn.setToolTip("메모리에 올라간 모델을 내려 그래픽카드 메모리(VRAM)를 비웁니다.\n"
+                                   "다음 요청이 오면 모델을 자동으로 다시 올립니다.")
         _set_button_icon(self.unload_btn, QStyle.StandardPixmap.SP_ArrowUp,
                          "모델 언로드")
         self.unload_btn.clicked.connect(self._on_unload)
         action_row.addWidget(self.unload_btn)
         self.cache_btn = QPushButton("캐시 비우기")
         self.cache_btn.setProperty("flat", "true")
-        self.cache_btn.setToolTip("대화 캐시(RAM+디스크)를 비웁니다(POST /v1/cache/clear).\n"
-                                   "실행 중인 요청은 건드리지 않습니다.\n"
-                                   "다음 요청은 처음부터 다시 읽습니다.")
+        self.cache_btn.setToolTip("잠시 저장해 둔 대화 기억(컴퓨터 메모리 RAM과 디스크)을 비웁니다.\n"
+                                   "지금 처리 중인 요청은 그대로 두고, 다음 요청은 질문을 처음부터 다시 읽습니다.")
         _set_button_icon(self.cache_btn, QStyle.StandardPixmap.SP_DialogResetButton,
                          "대화 캐시 비우기")
         self.cache_btn.clicked.connect(self._on_cache_clear)
@@ -558,13 +558,13 @@ class SettingsFormMixin:
         rec.setProperty("recommend", "true")
         rec_value = self._recommended_value(f)
         if rec_value is not None:
-            rec_tip = (f"내 컴퓨터 사양({REFERENCE_SPEC_TEXT})에서 측정한 "
-                       f"벤치마크 추천값: {rec_value}"
+            rec_tip = (f"이 컴퓨터 사양({REFERENCE_SPEC_TEXT})에서 직접 측정한 "
+                       f"추천값: {rec_value}"
                        if self._is_reference_machine()
                        else f"기본 추천값: {rec_value}")
         elif not self._is_reference_machine() and f.rec is not None:
-            rec_tip = (f"기준 사양({REFERENCE_SPEC_TEXT})에서 측정한 벤치마크 "
-                       "추천이라 이 컴퓨터에서는 사용하지 않습니다")
+            rec_tip = (f"기준 사양({REFERENCE_SPEC_TEXT})에서 측정한 추천값이라 "
+                       "이 컴퓨터에는 맞지 않아 넣지 않습니다")
         else:
             rec_tip = "추천값 없음"
         rec.setToolTip(f"{_field_tooltip(f)}\n{rec_tip}")
@@ -613,9 +613,9 @@ class SettingsFormMixin:
         browse = QPushButton()
         browse.setProperty("flat", "true")
         browse.setToolTip(
-            "LoRA/제어 벡터 파일 또는 PEFT LoRA 폴더를 고릅니다.\n"
-            "파일: .safetensors 어댑터 또는 .gguf LoRA·제어 벡터\n"
-            "폴더: adapter_config.json과 adapter_model.safetensors가 함께 있는 LoRA 폴더")
+            "말투·행동을 바꾸는 작은 수정 파일(LoRA/제어 벡터)을 고릅니다.\n"
+            "파일 선택: .safetensors 어댑터 또는 .gguf LoRA·제어 벡터\n"
+            "폴더 선택: adapter_config.json과 adapter_model.safetensors가 함께 든 LoRA 폴더")
         _set_button_icon(browse, QStyle.StandardPixmap.SP_DialogOpenButton,
                          "LoRA/제어 벡터 찾아보기", icon_only=True)
         browse.setFixedSize(22, 22)  # 압축 배치용
@@ -636,9 +636,9 @@ class SettingsFormMixin:
         manage = QPushButton()
         manage.setProperty("flat", "true")
         manage.setToolTip(
-            "LoRA/제어 벡터 목록 관리\n"
-            "파일·폴더를 여러 개 추가하거나 빼고, 순서와 강도(scale)를 조절합니다.\n"
-            "여러 개를 넣으면 합쳐서 적용됩니다.")
+            "LoRA/제어 벡터 여러 개 관리\n"
+            "파일·폴더를 여러 개 넣거나 빼고, 적용 순서와 세기(scale)를 조절합니다.\n"
+            "여러 개를 넣으면 한꺼번에 합쳐서 적용됩니다.")
         _set_button_icon(manage, QStyle.StandardPixmap.SP_FileDialogListView,
                          "LoRA/제어 벡터 목록 관리", icon_only=True)
         manage.setFixedSize(22, 22)  # 압축 배치용
